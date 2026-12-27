@@ -3,10 +3,7 @@ name: HXWRT ImmortalWrt 25.12 x86_64
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/build.yml"
-      - "configs/**"
-      - "README.md"
+    paths: [".github/workflows/build.yml", "configs/**", "README.md"]
   workflow_dispatch:
   schedule:
     - cron: "20 2 * * 1"
@@ -15,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: hxwrt-x86_64-${{ github.ref }}
+  group: hxwrt-x86_64-${ github.ref }
   cancel-in-progress: false
 
 jobs:
@@ -23,8 +20,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - name: Checkout HXWRT configuration
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        name: Checkout HXWRT configuration
 
       - name: Free disk space
         run: |
@@ -47,7 +44,7 @@ jobs:
           git log -1 --format='ImmortalWrt commit: %H%nCommit date: %cI%nSubject: %s' | tee ../source-commit.txt
           echo 'ImmortalWrt branch: openwrt-25.12' >> ../source-commit.txt
 
-      - name: Update feeds and install packages
+      - name: Update feeds and install PassWall and Argon
         working-directory: immortalwrt
         run: |
           set -o pipefail
@@ -68,7 +65,7 @@ jobs:
             ./scripts/feeds install luci-theme-argon
           } 2>&1 | tee ../feeds-install.log
 
-      - name: Configure firmware and verify required packages
+      - name: Configure firmware and verify selections
         working-directory: immortalwrt
         run: |
           set -euo pipefail
@@ -120,7 +117,7 @@ jobs:
           set -o pipefail
           make -j2 V=s 2>&1 | tee ../compile.log
 
-      - name: Create versioned IMG, QCOW2 and metadata
+      - name: Package versioned IMG and QCOW2
         id: package
         working-directory: immortalwrt
         run: |
@@ -164,7 +161,7 @@ jobs:
               fi
             done
             echo
-            echo "===== Built package manifests ====="
+            echo "===== Target package manifests ====="
             find bin/targets/x86/64 -maxdepth 1 -type f \( -name 'packages.adb' -o -name 'Packages*' -o -name '*.manifest' \) -print
           } > "$OUT/package-versions.txt"
           (cd "$OUT" && sha256sum *.img.gz *.qcow2 > SHA256SUMS)
@@ -175,21 +172,21 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: HXWRT-${{ steps.package.outputs.version }}-x86-64
+          name: HXWRT-${ steps.package.outputs.version }-x86-64
           path: release-files/*
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish versioned GitHub Release
+      - name: Publish GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${ secrets.GITHUB_TOKEN }
         run: |
           set -euo pipefail
-          TAG="${{ steps.package.outputs.tag }}"
-          TITLE="HXWRT ${{ steps.package.outputs.version }} (x86_64 PVE)"
+          TAG="${ steps.package.outputs.tag }"
+          TITLE="HXWRT ${ steps.package.outputs.version } (x86_64 PVE)"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
-              --notes "ImmortalWrt openwrt-25.12 HXWRT firmware. Includes versioned ext4 combined EFI IMG.GZ and QCOW2 for Proxmox VE, source/feed revisions, configuration and build logs."
+              --notes "ImmortalWrt openwrt-25.12 HXWRT firmware. Versioned ext4 combined EFI IMG.GZ and QCOW2 for Proxmox VE; source/feed revisions, configuration and build logs included."
           fi
