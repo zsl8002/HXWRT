@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: hxwrt-x86_64-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -136,7 +136,7 @@ jobs:
           CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\([^"]*\)"/\1/p' .config | head -n1)"
           SHA="$(git rev-parse --short=12 HEAD)"
           VERSION="${NUMBER}-${CODE}"
-          STEM="HXWRT-${VERSION}-${SHA}-x86-64-generic-ext4-combined-efi"
+          STEM="HXWRT-${VERSION}-x86-64-generic-ext4-combined-efi"
           if [[ "$IMAGE" == *.gz ]]; then
             cp "$IMAGE" "$OUT/${STEM}.img.gz"
             gzip -dc "$IMAGE" > "$RUNNER_TEMP/hxwrt.img"
