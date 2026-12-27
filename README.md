@@ -9,6 +9,12 @@ HXWRT is an x86_64 PVE-oriented firmware built from the **ImmortalWrt `openwrt-2
 - ttyd and LuCI ttyd application
 - Explicit netfilter kernel module selections used by the firewall/PassWall stack
 
+## Rolling updates for PassWall
+
+**Every rolling build must also refresh PassWall itself and its related dependencies.** The build workflow updates the PassWall package and LuCI feeds from their configured upstream branches before installing feeds and compiling; it must not intentionally reuse an old, pinned PassWall feed revision or stale PassWall package/dependency sources.
+
+Each build therefore picks up the latest feed revisions available at build time, subject to compatibility with the selected ImmortalWrt 25.12 source. The firmware must compile PassWall and its dependency chain together from those refreshed feeds. Record the exact PassWall feed commit IDs in the build metadata so each release can be traced. This is a build-time source update, not a promise that every upstream commit is compatible; if an update breaks dependency resolution or compilation, fix the incompatibility and verify a successful build before publishing.
+
 ## Build and release
 The GitHub Actions workflow updates the ImmortalWrt 25.12 source and its matching package feeds before configuring and compiling. The exact firmware version is derived from the checked-out source revision and commit. Release assets share that version identifier and include:
 - compressed ext4 combined EFI IMG
