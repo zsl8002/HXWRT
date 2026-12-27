@@ -57,13 +57,14 @@ jobs:
             mv feeds.conf.default.new feeds.conf.default
             ./scripts/feeds update -a
 
-            # Latest PassWall/Xray now requires Go >= 1.27. The ImmortalWrt
-            # 25.12 packages feed still provides Go 1.26, so overlay the
-            # maintained Go 1.27 feed files without replacing other packages.
+            # Latest PassWall/Xray requires Go 1.27; ImmortalWrt 25.12 currently
+            # ships Go 1.26. Overlay the maintained Go 1.27 package recipe only.
             git clone --depth 1 --branch 27.x https://github.com/sbwml/packages_lang_golang.git ../golang-27
             cp -a ../golang-27/golang ./feeds/packages/lang/
             cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh ./feeds/packages/lang/
-            grep -q '^GO_VERSION_MAJOR_MINOR:=1.27
+            grep -q 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/Makefile
+            printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
+          } 2>&1 | tee ../feeds-update.log
           {
             ./scripts/feeds install -a
             ./scripts/feeds install -a -f -p passwall_packages
