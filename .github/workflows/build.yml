@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: 'hxwrt-x86_64-${ github.ref }'
+  group: hxwrt-x86_64-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,8 +25,7 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell
-          sudo docker image prune -af || true
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell || true
           df -h
 
       - name: Install build dependencies
