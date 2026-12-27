@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: hxwrt-x86_64-${ github.ref }
+  group: hxwrt-x86_64-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -93,14 +93,15 @@ jobs:
             CONFIG_PACKAGE_kmod-ipt-nat=y
           )
           failed=0
+          : > ../config-check.log
           for item in "${required[@]}"; do
             if grep -qx "$item" .config; then
-              echo "OK: $item"
+              echo "OK: $item" | tee -a ../config-check.log
             else
-              echo "MISSING/NOT SELECTED: $item"
+              echo "MISSING/NOT SELECTED: $item" | tee -a ../config-check.log
               failed=1
             fi
-          done | tee ../config-check.log
+          done
           test "$failed" -eq 0
           ./scripts/diffconfig.sh > ../diffconfig.txt
           cp .config ../full.config
@@ -172,18 +173,18 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: HXWRT-${ steps.package.outputs.version }-x86-64
+          name: HXWRT-${{ steps.package.outputs.version }}-x86-64
           path: release-files/*
           if-no-files-found: error
           retention-days: 14
 
       - name: Publish GitHub Release
         env:
-          GH_TOKEN: ${ secrets.GITHUB_TOKEN }
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${ steps.package.outputs.tag }"
-          TITLE="HXWRT ${ steps.package.outputs.version } (x86_64 PVE)"
+          TAG="${{ steps.package.outputs.tag }}"
+          TITLE="HXWRT ${{ steps.package.outputs.version }} (x86_64 PVE)"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
           else
