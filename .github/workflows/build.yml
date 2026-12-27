@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: hxwrt-x86_64-${{ github.ref }}
+  group: 'hxwrt-x86_64-${ github.ref }'
   cancel-in-progress: true
 
 jobs:
