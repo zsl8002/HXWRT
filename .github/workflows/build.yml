@@ -62,7 +62,23 @@ jobs:
             mkdir -p feeds/packages/lang/golang
             rm -rf feeds/packages/lang/golang/golang
             cp -a ../golang-27/golang feeds/packages/lang/golang/golang
-            cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/
+            cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/golang/
+            # Make every Go package use the exact host toolchain built above.
+            # The upstream OpenWrt helper otherwise prepends the stale 1.26 path.
+            python3 - <<'PY'
+from pathlib import Path
+p = Path('feeds/packages/lang/golang/golang-package.mk')
+s = p.read_text()
+marker = 'GO_PKG_BUILD_CONFIG_VARS= \\\n'
+assert s.count(marker) == 1, 'unexpected GO_PKG_BUILD_CONFIG_VARS definition'
+assert 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)"' not in s, 'Go PATH override already exists'
+s = s.replace(
+    marker,
+    marker + '\tPATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)" \\\n',
+    1,
+)
+p.write_text(s)
+PY
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
             test -d feeds/packages/lang/golang/golang1.27
             printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
@@ -77,6 +93,7 @@ jobs:
             # Verify both generic and versioned Go host package definitions.
             test -f package/feeds/packages/golang/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
+            grep -Fq 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)"' feeds/packages/lang/golang/golang-package.mk
             test -f package/feeds/packages/golang1.27/Makefile
             grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
             # This job runs on ubuntu-24.04 x86_64. Normalize the Go host
