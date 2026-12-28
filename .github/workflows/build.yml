@@ -67,24 +67,24 @@ jobs:
             # otherwise defaults generic golang/host dependencies to 1.26,
             # which cannot compile current PassWall Xray-core (go.mod >= 1.27).
             python3 - <<'PY'
-from pathlib import Path
-p = Path('feeds/packages/lang/golang/golang-values.mk')
-s = p.read_text()
-import re
-if re.search(r'^GO_DEFAULT_VERSION:=', s, re.M):
-    s = re.sub(r'^GO_DEFAULT_VERSION:=.*$', 'GO_DEFAULT_VERSION:=1.27', s, count=1, flags=re.M)
-else:
-    s = 'GO_DEFAULT_VERSION:=1.27\\n' + s
-p.write_text(s)
+          from pathlib import Path
+          import re
+          p = Path('feeds/packages/lang/golang/golang-values.mk')
+          s = p.read_text()
+          if re.search(r'^GO_DEFAULT_VERSION:=', s, re.M):
+              s = re.sub(r'^GO_DEFAULT_VERSION:=.*$', 'GO_DEFAULT_VERSION:=1.27', s, count=1, flags=re.M)
+          else:
+              s = 'GO_DEFAULT_VERSION:=1.27\n' + s
+          p.write_text(s)
 
-# Pin Xray's build dependency to the available Go 1.27 host toolchain.
-p = Path('feeds/passwall_packages/xray-core/Makefile')
-s = p.read_text()
-old = 'PKG_BUILD_DEPENDS:=golang/host'
-new = 'PKG_BUILD_DEPENDS:=golang1.27/host'
-assert s.count(old) == 1, 'unexpected Xray Go host dependency'
-p.write_text(s.replace(old, new, 1))
-PY
+          # Pin Xray's build dependency to the available Go 1.27 host toolchain.
+          p = Path('feeds/passwall_packages/xray-core/Makefile')
+          s = p.read_text()
+          old = 'PKG_BUILD_DEPENDS:=golang/host'
+          new = 'PKG_BUILD_DEPENDS:=golang1.27/host'
+          assert s.count(old) == 1, 'unexpected Xray Go host dependency'
+          p.write_text(s.replace(old, new, 1))
+            PY
             grep -Fq 'GO_DEFAULT_VERSION:=1.27' feeds/packages/lang/golang/golang-values.mk
             grep -Fq 'PKG_BUILD_DEPENDS:=golang1.27/host' feeds/passwall_packages/xray-core/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
