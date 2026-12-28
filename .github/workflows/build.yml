@@ -93,7 +93,8 @@ jobs:
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
-            test "$(grep -n '^GO_HOST_OS_ARCH:=linux_amd64
+            awk '/^GO_HOST_OS_ARCH:=linux_amd64$/ {a=NR} /GoCompiler\\/AddProfile,Bootstrap/ {b=NR} END {exit !(a>0 && b>a)}' feeds/packages/lang/golang/golang/Makefile
+            awk '/^GO_HOST_OS_ARCH:=linux_amd64$/ {a=NR} /GoCompiler\\/AddProfile,Host/ {b=NR} END {exit !(a>0 && b>a)}' feeds/packages/lang/golang/golang/Makefile
           } 2>&1 | tee ../feeds-install.log
 
       - name: Configure firmware and verify selections
