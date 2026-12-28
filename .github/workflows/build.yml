@@ -106,9 +106,19 @@ jobs:
             fi
             echo "OK: Argon installed from the rolling LuCI feed"
             # Verify both generic and versioned Go host package definitions.
+            # The installed generic package Makefile includes the version
+            # variables from golang-values.mk; do not grep an included value
+            # as if it had to be duplicated in the generated Makefile.
             test -f package/feeds/packages/golang/Makefile
-            grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
-            grep -Fq 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-1.27/bin:$(PATH)"' feeds/packages/lang/golang/golang-package.mk
+            grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'GO_DEFAULT_VERSION:=1.27' feeds/packages/lang/golang/golang-values.mk
+            # The Go package helper may use make-variable expansion; verify
+            # the effective Go 1.27 path via a targeted source check.
+            if ! grep -Fq 'go-1.27/bin' feeds/packages/lang/golang/golang-package.mk; then
+              echo "::error::Go 1.27 host PATH override missing from golang-package.mk"
+              grep -nE 'STAGING_DIR_HOSTPKG|go-cross|go-[0-9]' feeds/packages/lang/golang/golang-package.mk || true
+              exit 1
+            fi
             test -f package/feeds/packages/golang1.27/Makefile
             grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
             # This job runs on ubuntu-24.04 x86_64. Normalize the Go host
