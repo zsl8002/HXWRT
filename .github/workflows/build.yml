@@ -85,11 +85,28 @@ jobs:
             # golang-package.mk includes golang-values.mk a second time and
             # resets GO_HOST_OS_ARCH. Override only after the final include,
             # before the Bootstrap/Host profiles capture the host tuple.
-            sed -i '/^include \.\.\/golang-package\.mk$/a GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
+            # golang-package.mk reloads golang-values.mk; apply the host tuple
+            # after that final include and before the Go profiles are expanded.
+            python3 - <<'PY'
+            from pathlib import Path
+            p = Path('feeds/packages/lang/golang/golang/Makefile')
+            lines = p.read_text().splitlines()
+            package_include = 'include ../golang-package.mk'
+            assert lines.count(package_include) == 1, 'unexpected golang-package.mk include count'
+            lines.insert(lines.index(package_include) + 1, 'GO_HOST_OS_ARCH:=linux_amd64')
+            compile_define = 'define Host/Compile'
+            assert lines.count(compile_define) == 1, 'unexpected Host/Compile definition count'
+            pos = lines.index(compile_define) + 1
+            lines[pos:pos] = [
+                '\t$(info HXWRT Go host tuple: OS=$(GO_HOST_OS) ARCH=$(GO_HOST_ARCH) OS_ARCH=$(GO_HOST_OS_ARCH) origin=$(origin GO_HOST_OS_ARCH))',
+                '\t$(info HXWRT Go bootstrap allowlist: $(BOOTSTRAP_GO_VALID_OS_ARCH))',
+                '\t$(info HXWRT Go host allowlist: $(HOST_GO_VALID_OS_ARCH))',
+            ]
+            p.write_text('\n'.join(lines) + '\n')
+            PY
             awk '/^include \.\.\/golang-package\.mk$/ { pkg=NR } /^GO_HOST_OS_ARCH:=linux_amd64$/ { fix=NR } END { exit !(pkg && fix > pkg) }' feeds/packages/lang/golang/golang/Makefile
-            # Preserve upstream architecture checks and log their real inputs.
-            sed -i '/^define Host\/Compile$/a\\\t$(info HXWRT Go host tuple: OS=$(GO_HOST_OS) ARCH=$(GO_HOST_ARCH) OS_ARCH=$(GO_HOST_OS_ARCH) origin=$(origin GO_HOST_OS_ARCH))\\\n\\\t$(info HXWRT Go bootstrap allowlist: $(BOOTSTRAP_GO_VALID_OS_ARCH))\\\n\\\t$(info HXWRT Go host allowlist: $(HOST_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
-            sed -i '/^define Host\/Install$/a\	$(info HXWRT Go install tuple: $(GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
