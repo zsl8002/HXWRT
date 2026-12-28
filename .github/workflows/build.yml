@@ -63,19 +63,30 @@ jobs:
             rm -rf feeds/packages/lang/golang/golang
             cp -a ../golang-27/golang feeds/packages/lang/golang/golang
             cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/golang/
-            # Make every Go package use the exact host toolchain built above.
-            # The upstream OpenWrt helper otherwise prepends the stale 1.26 path.
+            # Select Go 1.27 as the default host toolchain. ImmortalWrt 25.12
+            # otherwise defaults generic golang/host dependencies to 1.26,
+            # which cannot compile current PassWall Xray-core (go.mod >= 1.27).
             python3 - <<'PY'
-          from pathlib import Path
-          p = Path('feeds/packages/lang/golang/golang-package.mk')
-          lines = p.read_text().splitlines()
-          matches = [i for i, line in enumerate(lines) if line.startswith('GO_PKG_BUILD_CONFIG_VARS= ')]
-          assert len(matches) == 1, 'unexpected GO_PKG_BUILD_CONFIG_VARS definition'
-          path_line = '\tPATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)" \\'
-          assert not any('lib/go-cross/bin' in line for line in lines), 'Go host PATH override already exists'
-          lines.insert(matches[0] + 1, path_line)
-          p.write_text('\n'.join(lines) + '\n')
-          PY
+from pathlib import Path
+p = Path('feeds/packages/lang/golang/golang-values.mk')
+s = p.read_text()
+import re
+if re.search(r'^GO_DEFAULT_VERSION:=', s, re.M):
+    s = re.sub(r'^GO_DEFAULT_VERSION:=.*$', 'GO_DEFAULT_VERSION:=1.27', s, count=1, flags=re.M)
+else:
+    s = 'GO_DEFAULT_VERSION:=1.27\\n' + s
+p.write_text(s)
+
+# Pin Xray's build dependency to the available Go 1.27 host toolchain.
+p = Path('feeds/passwall_packages/xray-core/Makefile')
+s = p.read_text()
+old = 'PKG_BUILD_DEPENDS:=golang/host'
+new = 'PKG_BUILD_DEPENDS:=golang1.27/host'
+assert s.count(old) == 1, 'unexpected Xray Go host dependency'
+p.write_text(s.replace(old, new, 1))
+PY
+            grep -Fq 'GO_DEFAULT_VERSION:=1.27' feeds/packages/lang/golang/golang-values.mk
+            grep -Fq 'PKG_BUILD_DEPENDS:=golang1.27/host' feeds/passwall_packages/xray-core/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
             test -d feeds/packages/lang/golang/golang1.27
             printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
@@ -90,7 +101,7 @@ jobs:
             # Verify both generic and versioned Go host package definitions.
             test -f package/feeds/packages/golang/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
-            grep -Fq 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)"' feeds/packages/lang/golang/golang-package.mk
+            grep -Fq 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-1.27/bin:$(PATH)"' feeds/packages/lang/golang/golang-package.mk
             test -f package/feeds/packages/golang1.27/Makefile
             grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
             # This job runs on ubuntu-24.04 x86_64. Normalize the Go host
