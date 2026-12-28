@@ -84,7 +84,7 @@ jobs:
             # already pins the official linux-amd64 bootstrap archive and hash;
             # retain the Host architecture check and remove only this faulty
             # bootstrap preflight assertion.
-            sed -i '/GoCompiler\\/Bootstrap\\/CheckHost/d' feeds/packages/lang/golang/golang/Makefile
+            sed -i '\|GoCompiler/Bootstrap/CheckHost|d' feeds/packages/lang/golang/golang/Makefile
             ! grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
           } 2>&1 | tee ../feeds-install.log
