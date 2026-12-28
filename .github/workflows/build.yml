@@ -65,7 +65,13 @@ jobs:
             rm -rf feeds/packages/lang/golang
             cp -a ../golang-27/golang feeds/packages/lang/golang
             cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/
-            grep -q '^GO_VERSION_MAJOR_MINOR:=1.27
+            grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/Makefile
+            if find feeds/packages/lang/golang -mindepth 1 -maxdepth 1 -type d -name 'golang1.*' | grep -q .; then
+              echo 'Legacy versioned Go package directories remain after replacement'
+              find feeds/packages/lang/golang -mindepth 1 -maxdepth 1 -type d -print
+              exit 1
+            fi
+            printf '%s\\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
           } 2>&1 | tee ../feeds-update.log
           {
             ./scripts/feeds install -a
@@ -73,7 +79,9 @@ jobs:
             ./scripts/feeds install luci-app-passwall
             ./scripts/feeds install luci-theme-argon
             # Fail before compilation if the feed installer resolved a stale Go package.
-            grep -Rqs '^GO_VERSION_MAJOR_MINOR:=1.27
+            grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/Makefile
+            test ! -d feeds/packages/lang/golang/golang1.26
+          } 2>&1 | tee ../feeds-install.log
 
       - name: Configure firmware and verify selections
         working-directory: immortalwrt
