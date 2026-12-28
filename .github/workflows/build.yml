@@ -46,36 +46,39 @@ jobs:
       - name: Update feeds and install PassWall and Argon
         working-directory: immortalwrt
         run: |
-          set -o pipefail
+          set -euo pipefail
           {
             {
               echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main'
               echo 'src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main'
-              echo 'src-git argon https://github.com/jerrykuku/luci-theme-argon.git;master'
               cat feeds.conf.default
             } > feeds.conf.default.new
             mv feeds.conf.default.new feeds.conf.default
             ./scripts/feeds update -a
 
-            # Xray rolling releases require Go 1.27. Replace the complete
-            # legacy Go package tree so stale golang1.26 recipes cannot win.
+            # Override only the generic golang package directory. Keep the
+            # feed's versioned packages (including golang1.27) intact.
             git clone --depth 1 --branch 27.x https://github.com/sbwml/packages_lang_golang.git ../golang-27
-            rm -rf feeds/packages/lang/golang
-            cp -a ../golang-27/golang feeds/packages/lang/golang
+            mkdir -p feeds/packages/lang/golang
+            rm -rf feeds/packages/lang/golang/golang
+            cp -a ../golang-27/golang feeds/packages/lang/golang/golang
             cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/
-            grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/Makefile
-            test ! -d feeds/packages/lang/golang/golang1.26
+            grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
+            test -d feeds/packages/lang/golang/golang1.27
             printf '%s\\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
           } 2>&1 | tee ../feeds-update.log
+
           {
             ./scripts/feeds install -a
             ./scripts/feeds install -a -f -p passwall_packages
             ./scripts/feeds install luci-app-passwall
-            ./scripts/feeds install luci-theme-argon
-            # Confirm the package symlink used by the build resolves to Go 1.27.
+            # Argon is a package repository, not a feed tree.
+            git clone --depth 1 --branch master https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
+            # Verify both generic and versioned Go host package definitions.
             test -f package/feeds/packages/golang/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
-            test ! -d package/feeds/packages/golang/golang1.26
+            test -f package/feeds/packages/golang1.27/Makefile
+            grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
           } 2>&1 | tee ../feeds-install.log
 
       - name: Configure firmware and verify selections
@@ -169,11 +172,14 @@ jobs:
           } > "$OUT/${STEM}.build-info.txt"
           cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../diffconfig.txt ../full.config "$OUT/"
           {
-            for feed in packages luci routing telephony video passwall_packages passwall_luci argon; do
+            for feed in packages luci routing telephony video passwall_packages passwall_luci; do
               if [ -d "feeds/$feed/.git" ]; then
                 printf '%-20s %s\n' "$feed" "$(git -C "feeds/$feed" rev-parse HEAD)"
               fi
             done
+            if [ -d package/luci-theme-argon/.git ]; then
+              printf '%-20s %s\\n' argon "$(git -C package/luci-theme-argon rev-parse HEAD)"
+            fi
             echo
             cat ../golang-feed-commit.txt
             echo
