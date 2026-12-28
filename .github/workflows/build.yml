@@ -82,19 +82,13 @@ jobs:
             # This job runs on ubuntu-24.04 x86_64. Normalize the Go host
             # tuple to the native toolchain name used by the feed's allowlists.
             # Keep both upstream CheckHost validations enabled.
-            test "$(uname -s)/$(uname -m)" = "Linux/x86_64"
-            # Set the tuple after golang-compiler.mk loads golang-values.mk,
-            # but before GoCompiler/AddProfile captures it for install paths.
-            sed -i '/^include \.\.\/golang-compiler\.mk$/a GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
-            # Go make.bash installs native linux/amd64 executables directly
-            # under GOROOT/bin. Keep upstream host validation intact, but make
-            # the host installer select that native bin directory explicitly.
-            # The prior dynamic comparison selected bin/linux_amd64, which
-            # does not exist for a native host build.
-            sed -i 's/ifeq ($(4),$(GO_HOST_OS_ARCH))/ifeq ($(4),linux_amd64)/' feeds/packages/lang/golang/golang-compiler.mk
-            grep -Fq 'ifeq ($(4),linux_amd64)' feeds/packages/lang/golang/golang-compiler.mk
-            # Keep upstream architecture checks enabled and log resolved values.
-            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go tuple: $(GO_HOST_OS_ARCH) origin=$(origin GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
+            # golang-package.mk includes golang-values.mk a second time and
+            # resets GO_HOST_OS_ARCH. Override only after the final include,
+            # before the Bootstrap/Host profiles capture the host tuple.
+            sed -i '/^include \.\.\/golang-package\.mk$/a GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
+            awk '/^include \.\.\/golang-package\.mk$/ { pkg=NR } /^GO_HOST_OS_ARCH:=linux_amd64$/ { fix=NR } END { exit !(pkg && fix > pkg) }' feeds/packages/lang/golang/golang/Makefile
+            # Preserve upstream architecture checks and log their real inputs.
+            sed -i '/^define Host\/Compile$/a\\\t$(info HXWRT Go host tuple: OS=$(GO_HOST_OS) ARCH=$(GO_HOST_ARCH) OS_ARCH=$(GO_HOST_OS_ARCH) origin=$(origin GO_HOST_OS_ARCH))\\\n\\\t$(info HXWRT Go bootstrap allowlist: $(BOOTSTRAP_GO_VALID_OS_ARCH))\\\n\\\t$(info HXWRT Go host allowlist: $(HOST_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
             sed -i '/^define Host\/Install$/a\	$(info HXWRT Go install tuple: $(GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
