@@ -66,18 +66,18 @@ jobs:
             # Make every Go package use the exact host toolchain built above.
             # The upstream OpenWrt helper otherwise prepends the stale 1.26 path.
             python3 - <<'PY'
-            from pathlib import Path
-            p = Path('feeds/packages/lang/golang/golang-package.mk')
-            s = p.read_text()
-            marker = 'GO_PKG_BUILD_CONFIG_VARS= \\\n'
-            assert s.count(marker) == 1, 'unexpected GO_PKG_BUILD_CONFIG_VARS definition'
-            assert 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)"' not in s, 'Go PATH override already exists'
-            s = s.replace(
-                marker,
-                marker + '\tPATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)" \\\n',
-                1,
-            )
-            p.write_text(s)
+          from pathlib import Path
+          p = Path('feeds/packages/lang/golang/golang-package.mk')
+          s = p.read_text()
+          marker = 'GO_PKG_BUILD_CONFIG_VARS= \\\n'
+          assert s.count(marker) == 1, 'unexpected GO_PKG_BUILD_CONFIG_VARS definition'
+          assert 'PATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)"' not in s, 'Go PATH override already exists'
+          s = s.replace(
+              marker,
+              marker + '\tPATH="$(STAGING_DIR_HOSTPKG)/lib/go-cross/bin:$(PATH)" \\\n',
+              1,
+          )
+          p.write_text(s)
             PY
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
             test -d feeds/packages/lang/golang/golang1.27
