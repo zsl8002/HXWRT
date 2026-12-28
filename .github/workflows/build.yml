@@ -65,7 +65,7 @@ jobs:
             cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
             test -d feeds/packages/lang/golang/golang1.27
-            printf '%s\\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
+            printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
           } 2>&1 | tee ../feeds-update.log
 
           {
@@ -178,7 +178,7 @@ jobs:
               fi
             done
             if [ -d package/luci-theme-argon/.git ]; then
-              printf '%-20s %s\\n' argon "$(git -C package/luci-theme-argon rev-parse HEAD)"
+              printf '%-20s %s\n' argon "$(git -C package/luci-theme-argon rev-parse HEAD)"
             fi
             echo
             cat ../golang-feed-commit.txt
