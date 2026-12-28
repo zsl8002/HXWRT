@@ -79,16 +79,14 @@ jobs:
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
             test -f package/feeds/packages/golang1.27/Makefile
             grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
-            # This runner is explicitly Ubuntu x86_64. Validate the native
-            # build host here, then bypass the feed's broken CheckHost macro:
-            # it rejects linux/amd64 even though the Go 1.27 feed supports it.
-            # The official linux-amd64 bootstrap archive remains pinned by
-            # BOOTSTRAP_HASH in the feed; no download or signature checks are disabled.
-            test "$(uname -s)" = "Linux"
-            test "$(uname -m)" = "x86_64"
-            sed -i '\|GoCompiler/Bootstrap/CheckHost|d; \|GoCompiler/Host/CheckHost|d' feeds/packages/lang/golang/golang/Makefile
-            ! grep -Eq 'GoCompiler/(Bootstrap|Host)/CheckHost' feeds/packages/lang/golang/golang/Makefile
-            grep -Fq 'BOOTSTRAP_HASH:=' feeds/packages/lang/golang/golang/Makefile
+            # This job runs on ubuntu-24.04 x86_64. Normalize the Go host
+            # tuple to the native toolchain name used by the feed's allowlists.
+            # Keep both upstream CheckHost validations enabled.
+            test "$(uname -s)/$(uname -m)" = "Linux/x86_64"
+            sed -i '/^define Host\/Compile$/i GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
           } 2>&1 | tee ../feeds-install.log
 
       - name: Configure firmware and verify selections
