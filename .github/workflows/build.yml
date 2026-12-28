@@ -56,8 +56,7 @@ jobs:
             mv feeds.conf.default.new feeds.conf.default
             ./scripts/feeds update -a
 
-            # Override only the generic golang package directory. Keep the
-            # feed's versioned packages (including golang1.27) intact.
+            # Refresh Go 1.27 feed while retaining its versioned packages.
             git clone --depth 1 --branch 27.x https://github.com/sbwml/packages_lang_golang.git ../golang-27
             mkdir -p feeds/packages/lang/golang
             rm -rf feeds/packages/lang/golang/golang
@@ -72,29 +71,22 @@ jobs:
             ./scripts/feeds install -a
             ./scripts/feeds install -a -f -p passwall_packages
             ./scripts/feeds install luci-app-passwall
-            # Argon is a package repository, not a feed tree.
             git clone --depth 1 --branch master https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
-            # Verify both generic and versioned Go host package definitions.
+
             test -f package/feeds/packages/golang/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
             test -f package/feeds/packages/golang1.27/Makefile
             grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
-            # This job runs on ubuntu-24.04 x86_64. Normalize the Go host
-            # tuple to the native toolchain name used by the feed's allowlists.
-            # Keep both upstream CheckHost validations enabled.
+
+            # ubuntu-24.04 x86_64 uses the Go tuple linux_amd64.
+            # Set it immediately after golang-values.mk is included, BEFORE
+            # AddProfile captures it for both Host build and install paths.
             test "$(uname -s)/$(uname -m)" = "Linux/x86_64"
-            # Set the normalized tuple after golang-values.mk is loaded but
-            # before GoCompiler/AddProfile captures it for install-path logic.
             sed -i '/^include \.\.\/golang-compiler\.mk$/a GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
-            # Emit runtime diagnostics without disabling upstream validation.
-            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go host tuple: GO_HOST_OS=$(GO_HOST_OS) GO_HOST_ARCH=$(GO_HOST_ARCH) GO_HOST_OS_ARCH=$(GO_HOST_OS_ARCH) origin=$(origin GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
-            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go bootstrap allowlist: $(BOOTSTRAP_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
-            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go host allowlist: $(HOST_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
-            sed -i '/^define Host\/Install$/a\	$(info HXWRT Go install tuple: GO_HOST_OS_ARCH=$(GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
-            tuple_line="$(grep -n '^GO_HOST_OS_ARCH:=linux_amd64
+            awk '/^GO_HOST_OS_ARCH:=linux_amd64$/ {tuple=NR} index($0,"GoCompiler/AddProfile,Bootstrap") {bootstrap=NR} index($0,"GoCompiler/AddProfile,Host") {host=NR} END {exit !(tuple>0 && bootstrap>tuple && host>tuple)}' feeds/packages/lang/golang/golang/Makefile
           } 2>&1 | tee ../feeds-install.log
 
       - name: Configure firmware and verify selections
@@ -166,7 +158,6 @@ jobs:
           IMAGE="${images[0]}"
           NUMBER="$(sed -n 's/^CONFIG_VERSION_NUMBER="\([^"]*\)"/\1/p' .config | head -n1)"
           CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\([^"]*\)"/\1/p' .config | head -n1)"
-          SHA="$(git rev-parse --short=12 HEAD)"
           VERSION="${NUMBER}-${CODE}"
           STEM="HXWRT-${VERSION}-x86-64-generic-ext4-combined-efi"
           if [[ "$IMAGE" == *.gz ]]; then
