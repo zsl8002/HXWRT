@@ -87,7 +87,9 @@ jobs:
             # before AddProfile captures it for Bootstrap/Host install paths.
             sed -i '/^include \.\.\/golang-compiler\.mk$/a GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
             # Emit the resolved tuple and both upstream allowlists at compile time.
-            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go host tuple: GO_HOST_OS=$(GO_HOST_OS) GO_HOST_ARCH=$(GO_HOST_ARCH) GO_HOST_OS_ARCH=$(GO_HOST_OS_ARCH))\n\	$(info HXWRT Go bootstrap allowlist: $(BOOTSTRAP_GO_VALID_OS_ARCH))\n\	$(info HXWRT Go host allowlist: $(HOST_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
+            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go host tuple: GO_HOST_OS=$(GO_HOST_OS) GO_HOST_ARCH=$(GO_HOST_ARCH) GO_HOST_OS_ARCH=$(GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
+            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go bootstrap allowlist: $(BOOTSTRAP_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
+            sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go host allowlist: $(HOST_GO_VALID_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
             grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
