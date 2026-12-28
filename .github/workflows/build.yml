@@ -60,9 +60,436 @@ jobs:
             # Latest PassWall/Xray requires Go 1.27; ImmortalWrt 25.12 currently
             # ships Go 1.26. Overlay the maintained Go 1.27 package recipe only.
             git clone --depth 1 --branch 27.x https://github.com/sbwml/packages_lang_golang.git ../golang-27
-            cp -a ../golang-27/golang ./feeds/packages/lang/
-            cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh ./feeds/packages/lang/
-            grep -q 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/Makefile
+            # Replace the whole legacy lang/golang tree. Merging into it leaves
+            # nested golang1.26 recipes installed, which take precedence at build.
+            rm -rf feeds/packages/lang/golang
+            cp -a ../golang-27/golang feeds/packages/lang/golang
+            cp -a ../golang-27/golang-*.mk ../golang-27/golang-build.sh feeds/packages/lang/
+            grep -q '^GO_VERSION_MAJOR_MINOR:=1.27
+          } 2>&1 | tee ../feeds-update.log
+          {
+            ./scripts/feeds install -a
+            ./scripts/feeds install -a -f -p passwall_packages
+            ./scripts/feeds install luci-app-passwall
+            ./scripts/feeds install luci-theme-argon
+            # Fail before compilation if the feed installer resolved a stale Go package.
+            grep -Rqs '^GO_VERSION_MAJOR_MINOR:=1.27
+
+      - name: Configure firmware and verify selections
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          cp ../configs/x86_64.config .config
+          REV="$(git rev-list --count HEAD)"
+          SHA="$(git rev-parse --short=12 HEAD)"
+          printf '\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
+          make defconfig 2>&1 | tee ../defconfig.log
+          required=(
+            CONFIG_TARGET_x86=y
+            CONFIG_TARGET_x86_64=y
+            CONFIG_TARGET_x86_64_DEVICE_generic=y
+            CONFIG_TARGET_ROOTFS_EXT4FS=y
+            CONFIG_GRUB_EFI_IMAGES=y
+            CONFIG_PACKAGE_luci=y
+            CONFIG_PACKAGE_luci-theme-argon=y
+            CONFIG_PACKAGE_luci-app-passwall=y
+            CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+            CONFIG_PACKAGE_luci-app-ttyd=y
+            CONFIG_PACKAGE_ttyd=y
+            CONFIG_PACKAGE_kmod-ipt-core=y
+            CONFIG_PACKAGE_kmod-nft-compat=y
+            CONFIG_PACKAGE_kmod-ipt-fullconenat=y
+            CONFIG_PACKAGE_kmod-ipt-conntrack=y
+            CONFIG_PACKAGE_kmod-ipt-nat=y
+          )
+          failed=0
+          : > ../config-check.log
+          for item in "${required[@]}"; do
+            if grep -qx "$item" .config; then
+              echo "OK: $item" | tee -a ../config-check.log
+            else
+              echo "MISSING/NOT SELECTED: $item" | tee -a ../config-check.log
+              failed=1
+            fi
+          done
+          test "$failed" -eq 0
+          ./scripts/diffconfig.sh > ../diffconfig.txt
+          cp .config ../full.config
+
+      - name: Download sources
+        working-directory: immortalwrt
+        run: |
+          set -o pipefail
+          make download -j8 2>&1 | tee ../download.log
+
+      - name: Compile firmware
+        working-directory: immortalwrt
+        run: |
+          set -o pipefail
+          make -j2 V=s 2>&1 | tee ../compile.log
+
+      - name: Package versioned IMG and QCOW2
+        id: package
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/release-files"
+          mkdir -p "$OUT"
+          mapfile -t images < <(find bin/targets/x86/64 -type f -name '*ext4-combined-efi.img*' | sort)
+          if [ "${#images[@]}" -eq 0 ]; then
+            find bin/targets/x86/64 -maxdepth 2 -type f -print
+            echo "No ext4 combined EFI image found"
+            exit 1
+          fi
+          IMAGE="${images[0]}"
+          NUMBER="$(sed -n 's/^CONFIG_VERSION_NUMBER="\([^"]*\)"/\1/p' .config | head -n1)"
+          CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\([^"]*\)"/\1/p' .config | head -n1)"
+          SHA="$(git rev-parse --short=12 HEAD)"
+          VERSION="${NUMBER}-${CODE}"
+          STEM="HXWRT-${VERSION}-x86-64-generic-ext4-combined-efi"
+          if [[ "$IMAGE" == *.gz ]]; then
+            cp "$IMAGE" "$OUT/${STEM}.img.gz"
+            gzip -dc "$IMAGE" > "$RUNNER_TEMP/hxwrt.img"
+          else
+            gzip -n -c "$IMAGE" > "$OUT/${STEM}.img.gz"
+            cp "$IMAGE" "$RUNNER_TEMP/hxwrt.img"
+          fi
+          qemu-img convert -p -f raw -O qcow2 -o compat=1.1 "$RUNNER_TEMP/hxwrt.img" "$OUT/${STEM}.qcow2"
+          qemu-img check "$OUT/${STEM}.qcow2"
+          {
+            echo "Firmware version: $VERSION"
+            echo "Source commit: $(git rev-parse HEAD)"
+            echo "Source branch: openwrt-25.12"
+            echo "Build UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "Image source: $IMAGE"
+            echo "Target: x86/64 generic; ext4; combined EFI"
+          } > "$OUT/${STEM}.build-info.txt"
+          cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../diffconfig.txt ../full.config "$OUT/"
+          {
+            for feed in packages luci routing telephony video passwall_packages passwall_luci argon; do
+              if [ -d "feeds/$feed/.git" ]; then
+                printf '%-20s %s\n' "$feed" "$(git -C "feeds/$feed" rev-parse HEAD)"
+              fi
+            done
+            echo
+            cat ../golang-feed-commit.txt
+            echo
+            cat ../golang-feed-commit.txt
+            echo
+            echo "===== Target package manifests ====="
+            find bin/targets/x86/64 -maxdepth 1 -type f \( -name 'packages.adb' -o -name 'Packages*' -o -name '*.manifest' \) -print
+          } > "$OUT/package-versions.txt"
+          (cd "$OUT" && sha256sum *.img.gz *.qcow2 > SHA256SUMS)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HXWRT-${{ steps.package.outputs.version }}-x86-64
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.package.outputs.tag }}"
+          TITLE="HXWRT ${{ steps.package.outputs.version }} (x86_64 PVE)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --notes "ImmortalWrt openwrt-25.12 HXWRT firmware. Versioned ext4 combined EFI IMG.GZ and QCOW2 for Proxmox VE; source/feed revisions, configuration and build logs included."
+          fi
+ feeds/packages/lang/golang/Makefile
+            if find feeds/packages/lang/golang -mindepth 1 -maxdepth 1 -type d -name 'golang1.*' | grep -q .; then
+              echo "Legacy versioned Go package directories remain after replacement"
+              find feeds/packages/lang/golang -mindepth 1 -maxdepth 1 -type d -print
+              exit 1
+            fi
+            printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
+          } 2>&1 | tee ../feeds-update.log
+          {
+            ./scripts/feeds install -a
+            ./scripts/feeds install -a -f -p passwall_packages
+            ./scripts/feeds install luci-app-passwall
+            ./scripts/feeds install luci-theme-argon
+          } 2>&1 | tee ../feeds-install.log
+
+      - name: Configure firmware and verify selections
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          cp ../configs/x86_64.config .config
+          REV="$(git rev-list --count HEAD)"
+          SHA="$(git rev-parse --short=12 HEAD)"
+          printf '\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
+          make defconfig 2>&1 | tee ../defconfig.log
+          required=(
+            CONFIG_TARGET_x86=y
+            CONFIG_TARGET_x86_64=y
+            CONFIG_TARGET_x86_64_DEVICE_generic=y
+            CONFIG_TARGET_ROOTFS_EXT4FS=y
+            CONFIG_GRUB_EFI_IMAGES=y
+            CONFIG_PACKAGE_luci=y
+            CONFIG_PACKAGE_luci-theme-argon=y
+            CONFIG_PACKAGE_luci-app-passwall=y
+            CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+            CONFIG_PACKAGE_luci-app-ttyd=y
+            CONFIG_PACKAGE_ttyd=y
+            CONFIG_PACKAGE_kmod-ipt-core=y
+            CONFIG_PACKAGE_kmod-nft-compat=y
+            CONFIG_PACKAGE_kmod-ipt-fullconenat=y
+            CONFIG_PACKAGE_kmod-ipt-conntrack=y
+            CONFIG_PACKAGE_kmod-ipt-nat=y
+          )
+          failed=0
+          : > ../config-check.log
+          for item in "${required[@]}"; do
+            if grep -qx "$item" .config; then
+              echo "OK: $item" | tee -a ../config-check.log
+            else
+              echo "MISSING/NOT SELECTED: $item" | tee -a ../config-check.log
+              failed=1
+            fi
+          done
+          test "$failed" -eq 0
+          ./scripts/diffconfig.sh > ../diffconfig.txt
+          cp .config ../full.config
+
+      - name: Download sources
+        working-directory: immortalwrt
+        run: |
+          set -o pipefail
+          make download -j8 2>&1 | tee ../download.log
+
+      - name: Compile firmware
+        working-directory: immortalwrt
+        run: |
+          set -o pipefail
+          make -j2 V=s 2>&1 | tee ../compile.log
+
+      - name: Package versioned IMG and QCOW2
+        id: package
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/release-files"
+          mkdir -p "$OUT"
+          mapfile -t images < <(find bin/targets/x86/64 -type f -name '*ext4-combined-efi.img*' | sort)
+          if [ "${#images[@]}" -eq 0 ]; then
+            find bin/targets/x86/64 -maxdepth 2 -type f -print
+            echo "No ext4 combined EFI image found"
+            exit 1
+          fi
+          IMAGE="${images[0]}"
+          NUMBER="$(sed -n 's/^CONFIG_VERSION_NUMBER="\([^"]*\)"/\1/p' .config | head -n1)"
+          CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\([^"]*\)"/\1/p' .config | head -n1)"
+          SHA="$(git rev-parse --short=12 HEAD)"
+          VERSION="${NUMBER}-${CODE}"
+          STEM="HXWRT-${VERSION}-x86-64-generic-ext4-combined-efi"
+          if [[ "$IMAGE" == *.gz ]]; then
+            cp "$IMAGE" "$OUT/${STEM}.img.gz"
+            gzip -dc "$IMAGE" > "$RUNNER_TEMP/hxwrt.img"
+          else
+            gzip -n -c "$IMAGE" > "$OUT/${STEM}.img.gz"
+            cp "$IMAGE" "$RUNNER_TEMP/hxwrt.img"
+          fi
+          qemu-img convert -p -f raw -O qcow2 -o compat=1.1 "$RUNNER_TEMP/hxwrt.img" "$OUT/${STEM}.qcow2"
+          qemu-img check "$OUT/${STEM}.qcow2"
+          {
+            echo "Firmware version: $VERSION"
+            echo "Source commit: $(git rev-parse HEAD)"
+            echo "Source branch: openwrt-25.12"
+            echo "Build UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "Image source: $IMAGE"
+            echo "Target: x86/64 generic; ext4; combined EFI"
+          } > "$OUT/${STEM}.build-info.txt"
+          cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../diffconfig.txt ../full.config "$OUT/"
+          {
+            for feed in packages luci routing telephony video passwall_packages passwall_luci argon; do
+              if [ -d "feeds/$feed/.git" ]; then
+                printf '%-20s %s\n' "$feed" "$(git -C "feeds/$feed" rev-parse HEAD)"
+              fi
+            done
+            echo
+            cat ../golang-feed-commit.txt
+            echo
+            cat ../golang-feed-commit.txt
+            echo
+            echo "===== Target package manifests ====="
+            find bin/targets/x86/64 -maxdepth 1 -type f \( -name 'packages.adb' -o -name 'Packages*' -o -name '*.manifest' \) -print
+          } > "$OUT/package-versions.txt"
+          (cd "$OUT" && sha256sum *.img.gz *.qcow2 > SHA256SUMS)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HXWRT-${{ steps.package.outputs.version }}-x86-64
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.package.outputs.tag }}"
+          TITLE="HXWRT ${{ steps.package.outputs.version }} (x86_64 PVE)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --notes "ImmortalWrt openwrt-25.12 HXWRT firmware. Versioned ext4 combined EFI IMG.GZ and QCOW2 for Proxmox VE; source/feed revisions, configuration and build logs included."
+          fi
+ feeds/packages/lang/golang/Makefile
+            test ! -d feeds/packages/lang/golang/golang1.26
+          } 2>&1 | tee ../feeds-install.log
+
+      - name: Configure firmware and verify selections
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          cp ../configs/x86_64.config .config
+          REV="$(git rev-list --count HEAD)"
+          SHA="$(git rev-parse --short=12 HEAD)"
+          printf '\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
+          make defconfig 2>&1 | tee ../defconfig.log
+          required=(
+            CONFIG_TARGET_x86=y
+            CONFIG_TARGET_x86_64=y
+            CONFIG_TARGET_x86_64_DEVICE_generic=y
+            CONFIG_TARGET_ROOTFS_EXT4FS=y
+            CONFIG_GRUB_EFI_IMAGES=y
+            CONFIG_PACKAGE_luci=y
+            CONFIG_PACKAGE_luci-theme-argon=y
+            CONFIG_PACKAGE_luci-app-passwall=y
+            CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+            CONFIG_PACKAGE_luci-app-ttyd=y
+            CONFIG_PACKAGE_ttyd=y
+            CONFIG_PACKAGE_kmod-ipt-core=y
+            CONFIG_PACKAGE_kmod-nft-compat=y
+            CONFIG_PACKAGE_kmod-ipt-fullconenat=y
+            CONFIG_PACKAGE_kmod-ipt-conntrack=y
+            CONFIG_PACKAGE_kmod-ipt-nat=y
+          )
+          failed=0
+          : > ../config-check.log
+          for item in "${required[@]}"; do
+            if grep -qx "$item" .config; then
+              echo "OK: $item" | tee -a ../config-check.log
+            else
+              echo "MISSING/NOT SELECTED: $item" | tee -a ../config-check.log
+              failed=1
+            fi
+          done
+          test "$failed" -eq 0
+          ./scripts/diffconfig.sh > ../diffconfig.txt
+          cp .config ../full.config
+
+      - name: Download sources
+        working-directory: immortalwrt
+        run: |
+          set -o pipefail
+          make download -j8 2>&1 | tee ../download.log
+
+      - name: Compile firmware
+        working-directory: immortalwrt
+        run: |
+          set -o pipefail
+          make -j2 V=s 2>&1 | tee ../compile.log
+
+      - name: Package versioned IMG and QCOW2
+        id: package
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/release-files"
+          mkdir -p "$OUT"
+          mapfile -t images < <(find bin/targets/x86/64 -type f -name '*ext4-combined-efi.img*' | sort)
+          if [ "${#images[@]}" -eq 0 ]; then
+            find bin/targets/x86/64 -maxdepth 2 -type f -print
+            echo "No ext4 combined EFI image found"
+            exit 1
+          fi
+          IMAGE="${images[0]}"
+          NUMBER="$(sed -n 's/^CONFIG_VERSION_NUMBER="\([^"]*\)"/\1/p' .config | head -n1)"
+          CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\([^"]*\)"/\1/p' .config | head -n1)"
+          SHA="$(git rev-parse --short=12 HEAD)"
+          VERSION="${NUMBER}-${CODE}"
+          STEM="HXWRT-${VERSION}-x86-64-generic-ext4-combined-efi"
+          if [[ "$IMAGE" == *.gz ]]; then
+            cp "$IMAGE" "$OUT/${STEM}.img.gz"
+            gzip -dc "$IMAGE" > "$RUNNER_TEMP/hxwrt.img"
+          else
+            gzip -n -c "$IMAGE" > "$OUT/${STEM}.img.gz"
+            cp "$IMAGE" "$RUNNER_TEMP/hxwrt.img"
+          fi
+          qemu-img convert -p -f raw -O qcow2 -o compat=1.1 "$RUNNER_TEMP/hxwrt.img" "$OUT/${STEM}.qcow2"
+          qemu-img check "$OUT/${STEM}.qcow2"
+          {
+            echo "Firmware version: $VERSION"
+            echo "Source commit: $(git rev-parse HEAD)"
+            echo "Source branch: openwrt-25.12"
+            echo "Build UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "Image source: $IMAGE"
+            echo "Target: x86/64 generic; ext4; combined EFI"
+          } > "$OUT/${STEM}.build-info.txt"
+          cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../diffconfig.txt ../full.config "$OUT/"
+          {
+            for feed in packages luci routing telephony video passwall_packages passwall_luci argon; do
+              if [ -d "feeds/$feed/.git" ]; then
+                printf '%-20s %s\n' "$feed" "$(git -C "feeds/$feed" rev-parse HEAD)"
+              fi
+            done
+            echo
+            cat ../golang-feed-commit.txt
+            echo
+            cat ../golang-feed-commit.txt
+            echo
+            echo "===== Target package manifests ====="
+            find bin/targets/x86/64 -maxdepth 1 -type f \( -name 'packages.adb' -o -name 'Packages*' -o -name '*.manifest' \) -print
+          } > "$OUT/package-versions.txt"
+          (cd "$OUT" && sha256sum *.img.gz *.qcow2 > SHA256SUMS)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HXWRT-${{ steps.package.outputs.version }}-x86-64
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.package.outputs.tag }}"
+          TITLE="HXWRT ${{ steps.package.outputs.version }} (x86_64 PVE)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --notes "ImmortalWrt openwrt-25.12 HXWRT firmware. Versioned ext4 combined EFI IMG.GZ and QCOW2 for Proxmox VE; source/feed revisions, configuration and build logs included."
+          fi
+ feeds/packages/lang/golang/Makefile
+            if find feeds/packages/lang/golang -mindepth 1 -maxdepth 1 -type d -name 'golang1.*' | grep -q .; then
+              echo "Legacy versioned Go package directories remain after replacement"
+              find feeds/packages/lang/golang -mindepth 1 -maxdepth 1 -type d -print
+              exit 1
+            fi
             printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
           } 2>&1 | tee ../feeds-update.log
           {
