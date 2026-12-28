@@ -96,8 +96,15 @@ jobs:
             ./scripts/feeds install -a
             ./scripts/feeds install -a -f -p passwall_packages
             ./scripts/feeds install luci-app-passwall
-            # Argon is a package repository, not a feed tree.
-            git clone --depth 1 --branch master https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
+            # Argon is already maintained in the official LuCI feed and was
+            # installed by "feeds install -a" above. Do not clone a second copy:
+            # that can collide with the feed-installed package directory.
+            if [ ! -f package/feeds/luci/luci-theme-argon/Makefile ]; then
+              echo "::error::LuCI feed did not install luci-theme-argon"
+              find package/feeds -maxdepth 3 -path '*argon*' -print || true
+              exit 1
+            fi
+            echo "OK: Argon installed from the rolling LuCI feed"
             # Verify both generic and versioned Go host package definitions.
             test -f package/feeds/packages/golang/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
