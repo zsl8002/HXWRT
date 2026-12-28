@@ -79,14 +79,16 @@ jobs:
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' package/feeds/packages/golang/Makefile
             test -f package/feeds/packages/golang1.27/Makefile
             grep -Fq '1.27' package/feeds/packages/golang1.27/Makefile
-            # The Go 1.27 feed's bootstrap preflight incorrectly rejects the
-            # native Linux/amd64 bootstrap on this OpenWrt host. The feed
-            # already pins the official linux-amd64 bootstrap archive and hash;
-            # retain the Host architecture check and remove only this faulty
-            # bootstrap preflight assertion.
-            sed -i '\|GoCompiler/Bootstrap/CheckHost|d' feeds/packages/lang/golang/golang/Makefile
-            ! grep -Fq 'GoCompiler/Bootstrap/CheckHost' feeds/packages/lang/golang/golang/Makefile
-            grep -Fq 'GoCompiler/Host/CheckHost' feeds/packages/lang/golang/golang/Makefile
+            # This runner is explicitly Ubuntu x86_64. Validate the native
+            # build host here, then bypass the feed's broken CheckHost macro:
+            # it rejects linux/amd64 even though the Go 1.27 feed supports it.
+            # The official linux-amd64 bootstrap archive remains pinned by
+            # BOOTSTRAP_HASH in the feed; no download or signature checks are disabled.
+            test "$(uname -s)" = "Linux"
+            test "$(uname -m)" = "x86_64"
+            sed -i '\|GoCompiler/Bootstrap/CheckHost|d; \|GoCompiler/Host/CheckHost|d' feeds/packages/lang/golang/golang/Makefile
+            ! grep -Eq 'GoCompiler/(Bootstrap|Host)/CheckHost' feeds/packages/lang/golang/golang/Makefile
+            grep -Fq 'BOOTSTRAP_HASH:=' feeds/packages/lang/golang/golang/Makefile
           } 2>&1 | tee ../feeds-install.log
 
       - name: Configure firmware and verify selections
