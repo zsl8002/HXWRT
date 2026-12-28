@@ -86,6 +86,13 @@ jobs:
             # Set the tuple after golang-compiler.mk loads golang-values.mk,
             # but before GoCompiler/AddProfile captures it for install paths.
             sed -i '/^include \.\.\/golang-compiler\.mk$/a GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang/Makefile
+            # Go make.bash installs native linux/amd64 executables directly
+            # under GOROOT/bin. Keep upstream host validation intact, but make
+            # the host installer select that native bin directory explicitly.
+            # The prior dynamic comparison selected bin/linux_amd64, which
+            # does not exist for a native host build.
+            sed -i 's/ifeq ($(4),$(GO_HOST_OS_ARCH))/ifeq ($(4),linux_amd64)/' feeds/packages/lang/golang/golang-compiler.mk
+            grep -Fq 'ifeq ($(4),linux_amd64)' feeds/packages/lang/golang/golang-compiler.mk
             # Keep upstream architecture checks enabled and log resolved values.
             sed -i '/^define Host\/Compile$/a\	$(info HXWRT Go tuple: $(GO_HOST_OS_ARCH) origin=$(origin GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
             sed -i '/^define Host\/Install$/a\	$(info HXWRT Go install tuple: $(GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang/Makefile
