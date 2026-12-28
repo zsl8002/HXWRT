@@ -84,7 +84,7 @@ jobs:
           new = 'PKG_BUILD_DEPENDS:=golang1.27/host'
           assert s.count(old) == 1, 'unexpected Xray Go host dependency'
           p.write_text(s.replace(old, new, 1))
-            PY
+          PY
             grep -Fq 'GO_DEFAULT_VERSION:=1.27' feeds/packages/lang/golang/golang-values.mk
             grep -Fq 'PKG_BUILD_DEPENDS:=golang1.27/host' feeds/passwall_packages/xray-core/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
