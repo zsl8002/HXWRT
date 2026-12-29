@@ -196,8 +196,6 @@ jobs:
           if 'GO_HOST_OS_ARCH:=linux_amd64' not in rows:
               rows.insert(insert_at, 'GO_HOST_OS_ARCH:=linux_amd64')
           p.write_text('\n'.join(rows) + '\n')
-            grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
-            grep -Fq 'linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
           PY
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
             python3 - <<'PY'
