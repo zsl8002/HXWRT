@@ -105,10 +105,26 @@ jobs:
           old = 'PKG_BUILD_DEPENDS:=golang/host'
           new = 'PKG_BUILD_DEPENDS:=golang1.27/host'
           assert s.count(old) == 1, 'unexpected Xray Go host dependency'
-          p.write_text(s.replace(old, new, 1))
+          s = s.replace(old, new, 1)
+
+          # The package helper derives its Go binary PATH from GO_HOST_VERSION.
+          # Force the same version after the helper has loaded its defaults;
+          # this prevents the system's older go-1.26 binary from winning PATH
+          # resolution even when golang1.27/host is built as a dependency.
+          include = 'include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk'
+          override = [
+              'GO_HOST_VERSION:=1.27',
+              'GO_BIN_PATH:=PATH=$(STAGING_DIR_HOSTPKG)/lib/go-$(GO_HOST_VERSION)/bin:$(PATH)',
+          ]
+          assert s.count(include) == 1, 'unexpected Xray golang-package.mk include'
+          if 'GO_HOST_VERSION:=1.27' not in s:
+              s = s.replace(include, include + '\\n' + '\\n'.join(override), 1)
+          p.write_text(s)
           PY
             grep -Fq 'GO_DEFAULT_VERSION:=1.27' feeds/packages/lang/golang/golang-values.mk
             grep -Fq 'PKG_BUILD_DEPENDS:=golang1.27/host' feeds/passwall_packages/xray-core/Makefile
+            grep -Fq 'GO_HOST_VERSION:=1.27' feeds/passwall_packages/xray-core/Makefile
+            grep -Fq 'lib/go-$(GO_HOST_VERSION)/bin' feeds/passwall_packages/xray-core/Makefile
             grep -Fq 'GO_VERSION_MAJOR_MINOR:=1.27' feeds/packages/lang/golang/golang/Makefile
             test -d feeds/packages/lang/golang/golang1.27
             printf '%s\n' 'Go toolchain feed: sbwml/packages_lang_golang branch 27.x' "Go toolchain feed commit: $(git -C ../golang-27 rev-parse HEAD)" | tee ../golang-feed-commit.txt
