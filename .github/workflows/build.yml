@@ -118,7 +118,7 @@ jobs:
           ]
           assert s.count(include) == 1, 'unexpected Xray golang-package.mk include'
           if 'GO_HOST_VERSION:=1.27' not in s:
-              s = s.replace(include, include + '\\n' + '\\n'.join(override), 1)
+              s = s.replace(include, include + '\n' + '\n'.join(override), 1)
           p.write_text(s)
           PY
             grep -Fq 'GO_DEFAULT_VERSION:=1.27' feeds/packages/lang/golang/golang-values.mk
@@ -292,7 +292,7 @@ jobs:
           set -o pipefail
           # Keep Go 1.27's native host tuple consistent with the rolling feed.
           # The Go package's CheckHost validation remains enabled.
-          make -j2 V=s GO_HOST_OS_ARCH=linux_amd64 2>&1 | tee ../compile.log
+          make -j2 V=s GO_HOST_OS_ARCH=linux_amd64 GO_HOST_VERSION=1.27 2>&1 | tee ../compile.log
 
       - name: Package versioned IMG and QCOW2
         id: package
