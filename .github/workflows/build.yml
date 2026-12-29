@@ -151,6 +151,22 @@ jobs:
           p.write_text(s)
           PY
             grep -Fq 'linux_amd64' feeds/packages/lang/golang/golang-bootstrap/Makefile
+            # The rolling feed's separately versioned Go 1.27 host package
+            # has its own host-tuple validation. Normalize it after its final
+            # include as well; keep the CheckHost guard active.
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path('feeds/packages/lang/golang/golang1.27/Makefile')
+          lines = p.read_text().splitlines()
+          include_indexes = [i for i, line in enumerate(lines) if line.lstrip().startswith('include ')]
+          if not include_indexes:
+              raise SystemExit('golang1.27 Makefile has no include to anchor host tuple override')
+          insert_at = include_indexes[-1] + 1
+          if 'GO_HOST_OS_ARCH:=linux_amd64' not in lines:
+              lines.insert(insert_at, 'GO_HOST_OS_ARCH:=linux_amd64')
+          p.write_text('\n'.join(lines) + '\n')
+          PY
+            grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
             python3 - <<'PY'
           from pathlib import Path
           p = Path('feeds/packages/lang/golang/golang/Makefile')
