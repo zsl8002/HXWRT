@@ -308,10 +308,27 @@ jobs:
             exit 1
           fi
           IMAGE="${images[0]}"
-          NUMBER="$(sed -n 's/^CONFIG_VERSION_NUMBER="\([^"]*\)"/\1/p' .config | head -n1)"
-          CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\([^"]*\)"/\1/p' .config | head -n1)"
+          NUMBER="$(sed -n 's/^CONFIG_VERSION_NUMBER="\\([^"]*\\)"/\\1/p' .config | head -n1)"
+          CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\\([^"]*\\)"/\\1/p' .config | head -n1)"
+          # ImmortalWrt version identifiers are make-time variables and may not
+          # be serialized into .config. Read values generated in the image root.
+          RELEASE_FILE="build_dir/target-x86_64_musl/root-x86/etc/openwrt_release"
+          if [[ -s "$RELEASE_FILE" ]]; then
+            source "$RELEASE_FILE"
+            NUMBER="${NUMBER:-${DISTRIB_RELEASE:-}}"
+            CODE="${CODE:-${DISTRIB_REVISION:-}}"
+          fi
+          if [[ -z "$NUMBER" || -z "$CODE" ]]; then
+            echo "Unable to determine firmware version: NUMBER='$NUMBER' CODE='$CODE'"
+            [[ -s "$RELEASE_FILE" ]] && cat "$RELEASE_FILE"
+            exit 1
+          fi
           SHA="$(git rev-parse --short=12 HEAD)"
           VERSION="${NUMBER}-${CODE}"
+          if [[ ! "$VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+            echo "Invalid firmware version string: $VERSION"
+            exit 1
+          fi
           STEM="HXWRT-${VERSION}-x86-64-generic-ext4-combined-efi"
           if [[ "$IMAGE" == *.gz ]]; then
             cp "$IMAGE" "$OUT/${STEM}.img.gz"
