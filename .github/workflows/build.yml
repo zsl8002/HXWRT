@@ -151,9 +151,10 @@ jobs:
           p.write_text(s)
           PY
             grep -Fq 'linux_amd64' feeds/packages/lang/golang/golang-bootstrap/Makefile
-            # The rolling feed's separately versioned Go 1.27 host package
-            # has its own host-tuple validation. Normalize it after its final
-            # include as well; keep the CheckHost guard active.
+            # The versioned Go 1.27 package has a distinct Makefile and
+            # evaluates its host tuple before the package's own host check.
+            # Set the tuple as a command-line make override in the compile
+            # invocation below; this avoids depending on include ordering.
             python3 - <<'PY'
           from pathlib import Path
           p = Path('feeds/packages/lang/golang/golang1.27/Makefile')
@@ -243,7 +244,9 @@ jobs:
         working-directory: immortalwrt
         run: |
           set -o pipefail
-          make -j2 V=s 2>&1 | tee ../compile.log
+          # Keep Go 1.27's native host tuple consistent with the rolling feed.
+          # The Go package's CheckHost validation remains enabled.
+          make -j2 V=s GO_HOST_OS_ARCH=linux_amd64 2>&1 | tee ../compile.log
 
       - name: Package versioned IMG and QCOW2
         id: package
