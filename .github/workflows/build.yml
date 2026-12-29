@@ -158,14 +158,27 @@ jobs:
             python3 - <<'PY'
           from pathlib import Path
           p = Path('feeds/packages/lang/golang/golang1.27/Makefile')
-          lines = p.read_text().splitlines()
-          include_indexes = [i for i, line in enumerate(lines) if line.lstrip().startswith('include ')]
+          s = p.read_text()
+          marker = 'HOST_GO_VALID_OS_ARCH:='
+          if marker not in s:
+              raise SystemExit('golang1.27 Makefile is missing HOST_GO_VALID_OS_ARCH')
+          if 'linux_amd64' not in s:
+              rows = s.splitlines()
+              matches = [i for i, row in enumerate(rows) if row.strip() == 'linux/amd64 \\']
+              if len(matches) != 1:
+                  raise SystemExit(f'expected one linux/amd64 host allowlist entry, found {len(matches)}')
+              rows.insert(matches[0] + 1, '  linux_amd64 \\')
+              s = '\n'.join(rows) + '\n'
+          rows = s.splitlines()
+          include_indexes = [i for i, row in enumerate(rows) if row.lstrip().startswith('include ')]
           if not include_indexes:
               raise SystemExit('golang1.27 Makefile has no include to anchor host tuple override')
           insert_at = include_indexes[-1] + 1
-          if 'GO_HOST_OS_ARCH:=linux_amd64' not in lines:
-              lines.insert(insert_at, 'GO_HOST_OS_ARCH:=linux_amd64')
-          p.write_text('\n'.join(lines) + '\n')
+          if 'GO_HOST_OS_ARCH:=linux_amd64' not in rows:
+              rows.insert(insert_at, 'GO_HOST_OS_ARCH:=linux_amd64')
+          p.write_text('\n'.join(rows) + '\n')
+            grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
+            grep -Fq 'linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
           PY
             grep -Fq 'GO_HOST_OS_ARCH:=linux_amd64' feeds/packages/lang/golang/golang1.27/Makefile
             python3 - <<'PY'
