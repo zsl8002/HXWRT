@@ -66,6 +66,25 @@ jobs:
             # binary directory into PATH for Go packages that invoke `go` directly.
             # Replace only the compiler/value definitions and the matching build helper.
             cp -a ../golang-27/golang-compiler.mk ../golang-27/golang-values.mk ../golang-27/golang-build.sh feeds/packages/lang/golang/
+            # The rolling feed uses linux_amd64 while ImmortalWrt's
+            # versioned Go packages retain linux/amd64 allowlists. Make the
+            # shared checker accept either spelling of the same GOOS/GOARCH
+            # tuple; exact host validation remains enabled.
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path('feeds/packages/lang/golang/golang-compiler.mk')
+          s = p.read_text()
+          old = '$(if $(filter $(GO_HOST_OS_ARCH),$(1)),,$(error go-$(2) cannot be installed on $(GO_HOST_OS)/$(GO_HOST_ARCH)))'
+          new = '$(if $(filter $(GO_HOST_OS_ARCH) $(subst _,/,$(GO_HOST_OS_ARCH)),$(1)),,$(error go-$(2) cannot be installed on $(GO_HOST_OS)/$(GO_HOST_ARCH)))'
+          if old in s:
+              if s.count(old) != 1:
+                  raise SystemExit('unexpected Go host checker definition count')
+              s = s.replace(old, new, 1)
+          elif new not in s:
+              raise SystemExit('unrecognized Go host checker; refusing unsafe patch')
+          p.write_text(s)
+          PY
+            grep -Fq '$(subst _,/,$(GO_HOST_OS_ARCH))' feeds/packages/lang/golang/golang-compiler.mk
             # Select Go 1.27 as the default host toolchain. ImmortalWrt 25.12
             # otherwise defaults generic golang/host dependencies to 1.26,
             # which cannot compile current PassWall Xray-core (go.mod >= 1.27).
