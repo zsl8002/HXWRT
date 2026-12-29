@@ -132,6 +132,25 @@ jobs:
             # before the Bootstrap/Host profiles capture the host tuple.
             # golang-package.mk reloads golang-values.mk; apply the host tuple
             # after that final include and before the Go profiles are expanded.
+            # ImmortalWrt 25.12's bootstrap package uses slash-separated
+            # GOOS/GOARCH allowlists, while the rolling Go 1.27 feed uses
+            # underscore-separated GO_HOST_OS_ARCH (linux_amd64). Add the
+            # native tuple to both bootstrap and host allowlists so upstream
+            # CheckHost validation remains enabled and semantically correct.
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path('feeds/packages/lang/golang/golang-bootstrap/Makefile')
+          s = p.read_text()
+          for marker in ('BOOTSTRAP_GO_VALID_OS_ARCH:=', 'HOST_GO_VALID_OS_ARCH:='):
+              if marker not in s:
+                  raise SystemExit(f'missing Go bootstrap allowlist: {marker}')
+          count = s.count('  linux/amd64 \\')
+          if count != 2:
+              raise SystemExit(f'expected two linux/amd64 allowlist entries, found {count}')
+          s = s.replace('  linux/amd64 \\', '  linux/amd64 \\\n  linux_amd64 \\', 2)
+          p.write_text(s)
+          PY
+            grep -Fq 'linux_amd64' feeds/packages/lang/golang/golang-bootstrap/Makefile
             python3 - <<'PY'
           from pathlib import Path
           p = Path('feeds/packages/lang/golang/golang/Makefile')
