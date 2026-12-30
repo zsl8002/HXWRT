@@ -3,7 +3,7 @@ name: HXWRT ImmortalWrt 25.12 x86_64
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/build.yml", "configs/**", "README.md"]
+    paths: [".github/workflows/build.yml", "configs/**", "files/**", "README.md"]
   workflow_dispatch:
   schedule:
     - cron: "20 2 * * 1"
@@ -310,7 +310,7 @@ jobs:
             ROOT="$(find staging_dir -maxdepth 3 -type d -name root-x86 | head -n1)"
           fi
           test -n "$ROOT" && test -d "$ROOT"
-          for f in usr/share/v2ray/geosite.dat usr/share/v2ray/geoip.dat usr/bin/geoview usr/bin/xray usr/bin/sing-box; do
+          for f in usr/share/v2ray/geosite.dat usr/share/v2ray/geoip.dat usr/bin/geoview usr/bin/xray usr/bin/sing-box usr/sbin/hxwrt-geodata-repair etc/init.d/hxwrt-geodata etc/uci-defaults/99-hxwrt-geodata; do
             if [ ! -s "$ROOT/$f" ]; then
               echo "::error::Missing or empty GeoData/runtime component: $ROOT/$f"
               exit 1
