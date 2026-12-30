@@ -41,8 +41,23 @@ jobs:
           git clone --branch openwrt-25.12 --single-branch https://github.com/immortalwrt/immortalwrt.git immortalwrt
           cd immortalwrt
           git log -1 --format='ImmortalWrt commit: %H%nCommit date: %cI%nSubject: %s' | tee ../source-commit.txt
-          # Install HXWRT first-boot/runtime GeoData recovery hooks.
-          if [ -d ../files ]; then cp -a ../files/. .; fi
+          # Install HXWRT first-boot/runtime GeoData recovery hooks as a
+          # proper OpenWrt rootfs overlay. Copying ../files/. into the source
+          # root silently places etc/ and usr/ outside the image overlay.
+          test -d ../files
+          chmod 0755 ../files/etc/init.d/hxwrt-geodata
+          chmod 0755 ../files/etc/uci-defaults/99-hxwrt-geodata
+          chmod 0755 ../files/usr/sbin/hxwrt-geodata-repair
+          mkdir -p files
+          cp -a ../files/. files/
+          for hook in \
+            files/etc/init.d/hxwrt-geodata \
+            files/etc/uci-defaults/99-hxwrt-geodata \
+            files/usr/sbin/hxwrt-geodata-repair; do
+            test -s "$hook" || { echo "::error::Missing rootfs overlay hook: $hook"; exit 1; }
+            test -x "$hook" || { echo "::error::Rootfs overlay hook is not executable: $hook"; exit 1; }
+            echo "OK: rootfs overlay $hook"
+          done
           echo 'ImmortalWrt branch: openwrt-25.12' >> ../source-commit.txt
 
       - name: Update feeds and install PassWall and Argon
