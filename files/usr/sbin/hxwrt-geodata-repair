@@ -1,0 +1,79 @@
+#!/bin/sh
+# HXWRT GeoData recovery for PassWall (not PassWall2).
+# Runs before PassWall (START=98 vs PassWall START=99).
+set -eu
+
+LOG_TAG="hxwrt-geodata"
+log() { logger -t "$LOG_TAG" "$*"; echo "$LOG_TAG: $*" >&2; }
+ASSET_DIR="$(uci -q get passwall.@global_rules[0].v2ray_location_asset 2>/dev/null || echo /usr/share/v2ray)"
+ASSET_DIR="${ASSET_DIR%/}"
+[ -n "$ASSET_DIR" ] || ASSET_DIR=/usr/share/v2ray
+GEOIP="$ASSET_DIR/geoip.dat"
+GEOSITE="$ASSET_DIR/geosite.dat"
+TMP_ROOT=/tmp/etc/passwall_tmp
+XRAY_DIR="$TMP_ROOT/geodata"
+SRS_DIR="$TMP_ROOT/singbox_srss"
+
+mkdir -p "$ASSET_DIR" "$XRAY_DIR" "$SRS_DIR"
+
+valid_geosite() {
+  [ -s "$GEOSITE" ] || return 1
+  command -v geoview >/dev/null 2>&1 || return 1
+  geoview -type geosite -input "$GEOSITE" 2>/dev/null | grep -Eiq '^(CN|CATEGORY-GAMES@CN|DISNEY)$'
+}
+valid_geoip() {
+  [ -s "$GEOIP" ] || return 1
+  command -v geoview >/dev/null 2>&1 || return 1
+  geoview -type geoip -input "$GEOIP" 2>/dev/null | grep -Eiq '^(CN|PRIVATE)$'
+}
+
+if ! valid_geosite || ! valid_geoip; then
+  log "GeoIP/GeoSite missing or invalid; invoking PassWall's native rule updater."
+  if command -v lua >/dev/null 2>&1 && [ -s /usr/share/passwall/rule_update.lua ]; then
+    lua /usr/share/passwall/rule_update.lua log geoip,geosite || true
+  else
+    log "PassWall rule_update.lua or Lua runtime is unavailable."
+  fi
+fi
+
+if ! valid_geosite || ! valid_geoip; then
+  log "GeoData recovery did not produce valid files; will retry on the next boot."
+  exit 1
+fi
+
+# Xray resolves XRAY_LOCATION_ASSET inside PassWall's temporary runtime tree.
+ln -sf "$GEOIP" "$XRAY_DIR/geoip.dat"
+ln -sf "$GEOSITE" "$XRAY_DIR/geosite.dat"
+
+# Generate binary sing-box rule sets for every geosite tag configured in
+# PassWall. geoview performs the GeoSite protobuf parse and SRS conversion.
+command -v sing-box >/dev/null 2>&1 || { log "sing-box is not installed."; exit 1; }
+TAGS="$(uci -q show passwall 2>/dev/null | grep -Eo 'geosite:[A-Za-z0-9_.@!-]+' | cut -d: -f2- | sort -u || true)"
+for tag in $TAGS; do
+  [ -n "$tag" ] || continue
+  geoview -type geosite -input "$GEOSITE" 2>/dev/null | grep -Fxiq "$tag" || {
+    log "GeoSite tag '$tag' is absent from geosite.dat; requesting a fresh PassWall update."
+    lua /usr/share/passwall/rule_update.lua log geosite || true
+    geoview -type geosite -input "$GEOSITE" 2>/dev/null | grep -Fxiq "$tag" || {
+      log "Required GeoSite tag '$tag' is still unavailable."
+      exit 1
+    }
+  }
+  out="$SRS_DIR/geosite-$tag.srs"
+  tmp="$out.tmp"
+  rm -f "$tmp"
+  geoview -type geosite -action convert -input "$GEOSITE" -list "$tag" -output "$tmp" -lowmem=true
+  [ -s "$tmp" ] || { log "geoview failed to create non-empty SRS for '$tag'."; exit 1; }
+  mv -f "$tmp" "$out"
+  # Ask the actual sing-box parser to validate the generated binary rule-set.
+  check="$TMP_ROOT/geodata-check.json"
+  cat > "$check" <<EOF
+{"log":{"disabled":true},"inbounds":[],"outbounds":[{"type":"direct","tag":"direct"}],"route":{"rule_set":[{"tag":"hxwrt-geodata-check","type":"local","format":"binary","path":"$out"}],"rules":[{"rule_set":["hxwrt-geodata-check"],"outbound":"direct"}]}}
+EOF
+  sing-box check -c "$check" >/dev/null
+  rm -f "$check"
+  log "Validated $out ($(wc -c < "$out") bytes)."
+done
+
+log "GeoIP, GeoSite, Xray runtime links, and configured sing-box SRS files are valid."
+exit 0
