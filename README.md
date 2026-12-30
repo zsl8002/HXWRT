@@ -25,3 +25,12 @@ The branch is a rolling development branch; until upstream publishes a numbered 
 
 ## Reproducibility
 The build log records the ImmortalWrt commit and each feed commit. Package feeds are refreshed at build time, so builds intentionally track current compatible feed revisions. A failed build does not publish a release.
+
+
+## GeoData integrity and first-boot recovery
+
+- Build and ship the rolling PassWall-feed packages `v2ray-geosite`, `v2ray-geoip`, and `geoview`, alongside Xray and sing-box. The feed's pinned SHA-256 values validate the downloaded GeoIP/GeoSite database payloads during package preparation.
+- Keep PassWall's own GeoIP/GeoSite update URLs and scheduled/manual rule-update workflow enabled; the HXWRT recovery helper does not replace or pin PassWall's updater.
+- At first boot and before PassWall on subsequent boots, validate that `/usr/share/v2ray/geosite.dat` and `geoip.dat` exist, are non-empty, and can be read by geoview. If missing/invalid, invoke PassWall's own `rule_update.lua` for `geoip,geosite`.
+- Mirror the validated databases into PassWall's temporary Xray GeoData directory and convert each configured `geosite:` tag to a local sing-box `.srs` file under `/tmp/etc/passwall_tmp/singbox_srss/`. Check generated SRS files with sing-box's config validator before allowing the repair hook to report success.
+- The build fails if GeoData packages, geoview, Xray, or sing-box are absent/empty, or if the shipped GeoSite database lacks representative rules used by the default profile.
