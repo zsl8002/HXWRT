@@ -350,10 +350,16 @@ jobs:
           # than searching raw bytes with strings/grep.
           GEOVIEW="$ROOT/usr/bin/geoview"
           test -x "$GEOVIEW"
-          "$GEOVIEW" -type geosite -input "$ROOT/usr/share/v2ray/geosite.dat" | grep -Fxq 'GFW'
-          "$GEOVIEW" -type geoip -input "$ROOT/usr/share/v2ray/geoip.dat" | grep -Fxq 'CN'
-          "$GEOVIEW" -type geosite -input "$ROOT/usr/share/v2ray/geosite.dat" -list CN | grep -q .
-          "$GEOVIEW" -type geoip -input "$ROOT/usr/share/v2ray/geoip.dat" -list CN | grep -q .
+          # Capture parser output before grep: with pipefail, grep -q can close
+          # early and make a valid geoview process fail with SIGPIPE.
+          "$GEOVIEW" -type geosite -input "$ROOT/usr/share/v2ray/geosite.dat" > ../geosite-tags.txt
+          "$GEOVIEW" -type geoip -input "$ROOT/usr/share/v2ray/geoip.dat" > ../geoip-tags.txt
+          "$GEOVIEW" -type geosite -input "$ROOT/usr/share/v2ray/geosite.dat" -list CN > ../geosite-cn.txt
+          "$GEOVIEW" -type geoip -input "$ROOT/usr/share/v2ray/geoip.dat" -list CN > ../geoip-cn.txt
+          grep -Fxq 'GFW' ../geosite-tags.txt
+          grep -Fxq 'CN' ../geoip-tags.txt
+          test -s ../geosite-cn.txt
+          test -s ../geoip-cn.txt
           echo "GeoData protobuf parsing, representative CN/GFW rules, and final rootfs overlay checks passed." | tee ../geodata-build-check.log
 
       - name: Package versioned IMG and QCOW2
