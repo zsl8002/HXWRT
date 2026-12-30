@@ -41,6 +41,8 @@ jobs:
           git clone --branch openwrt-25.12 --single-branch https://github.com/immortalwrt/immortalwrt.git immortalwrt
           cd immortalwrt
           git log -1 --format='ImmortalWrt commit: %H%nCommit date: %cI%nSubject: %s' | tee ../source-commit.txt
+          # Install HXWRT first-boot/runtime GeoData recovery hooks.
+          if [ -d ../files ]; then cp -a ../files/. .; fi
           echo 'ImmortalWrt branch: openwrt-25.12' >> ../source-commit.txt
 
       - name: Update feeds and install PassWall and Argon
@@ -259,6 +261,11 @@ jobs:
             CONFIG_PACKAGE_luci-app-passwall=y
             CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
             CONFIG_PACKAGE_luci-app-ttyd=y
+            CONFIG_PACKAGE_xray-core=y
+            CONFIG_PACKAGE_sing-box=y
+            CONFIG_PACKAGE_geoview=y
+            CONFIG_PACKAGE_v2ray-geosite=y
+            CONFIG_PACKAGE_v2ray-geoip=y
             CONFIG_PACKAGE_ttyd=y
             CONFIG_PACKAGE_kmod-ipt-core=y
             CONFIG_PACKAGE_kmod-nft-compat=y
@@ -293,6 +300,29 @@ jobs:
           # Keep Go 1.27's native host tuple consistent with the rolling feed.
           # The Go package's CheckHost validation remains enabled.
           make -j2 V=s GO_HOST_OS_ARCH=linux_amd64 GO_HOST_VERSION=1.27 2>&1 | tee ../compile.log
+
+      - name: GeoData package payload verification
+        working-directory: immortalwrt
+        run: |
+          set -euo pipefail
+          ROOT="staging_dir/target-x86_64_musl/root-x86"
+          if [ ! -d "$ROOT" ]; then
+            ROOT="$(find staging_dir -maxdepth 3 -type d -name root-x86 | head -n1)"
+          fi
+          test -n "$ROOT" && test -d "$ROOT"
+          for f in usr/share/v2ray/geosite.dat usr/share/v2ray/geoip.dat usr/bin/geoview usr/bin/xray usr/bin/sing-box; do
+            if [ ! -s "$ROOT/$f" ]; then
+              echo "::error::Missing or empty GeoData/runtime component: $ROOT/$f"
+              exit 1
+            fi
+            echo "OK: $f ($(stat -c '%s bytes' "$ROOT/$f"))"
+          done
+          # GeoSite data is protobuf; reject HTML/error payloads and require
+          # representative tags used by the shipped PassWall profile.
+          file "$ROOT/usr/share/v2ray/geosite.dat"
+          strings "$ROOT/usr/share/v2ray/geosite.dat" | grep -Eiq 'category-games@cn|CATEGORY-GAMES@CN'
+          strings "$ROOT/usr/share/v2ray/geosite.dat" | grep -Eiq 'disney|DISNEY'
+          echo "GeoData build-time checks passed." | tee ../geodata-build-check.log
 
       - name: Package versioned IMG and QCOW2
         id: package
@@ -343,7 +373,7 @@ jobs:
             echo "Image source: $IMAGE"
             echo "Target: x86/64 generic; ext4; combined EFI"
           } > "$OUT/${STEM}.build-info.txt"
-          cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../diffconfig.txt ../full.config "$OUT/"
+          cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../geodata-build-check.log ../diffconfig.txt ../full.config "$OUT/"
           {
             for feed in packages luci routing telephony video passwall_packages passwall_luci; do
               if [ -d "feeds/$feed/.git" ]; then
