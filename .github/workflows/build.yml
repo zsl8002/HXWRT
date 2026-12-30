@@ -345,10 +345,14 @@ jobs:
             echo "OK: rootfs overlay /$f ($mode)"
             rm -f "$tmp"
           done
-          file "$ROOT/usr/share/v2ray/geosite.dat"
-          strings "$ROOT/usr/share/v2ray/geosite.dat" | grep -Eiq 'category-games@cn|CATEGORY-GAMES@CN'
-          strings "$ROOT/usr/share/v2ray/geosite.dat" | grep -Eiq 'disney|DISNEY'
-          echo "GeoData and final rootfs overlay checks passed." | tee ../geodata-build-check.log
+          # GeoData files are protobuf databases, not plain text. Validate
+          # them with geoview itself (the same parser PassWall uses), rather
+          # than searching raw bytes with strings/grep.
+          geoview -type geosite -input "$ROOT/usr/share/v2ray/geosite.dat" | grep -Fxq 'GFW'
+          geoview -type geoip -input "$ROOT/usr/share/v2ray/geoip.dat" | grep -Fxq 'CN'
+          geoview -type geosite -input "$ROOT/usr/share/v2ray/geosite.dat" -list CN | grep -q .
+          geoview -type geoip -input "$ROOT/usr/share/v2ray/geoip.dat" -list CN | grep -q .
+          echo "GeoData protobuf parsing, representative CN/GFW rules, and final rootfs overlay checks passed." | tee ../geodata-build-check.log
 
       - name: Package versioned IMG and QCOW2
         id: package
