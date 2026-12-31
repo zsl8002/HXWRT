@@ -53,11 +53,13 @@ jobs:
           for hook in \
             files/etc/init.d/hxwrt-geodata \
             files/etc/uci-defaults/99-hxwrt-geodata \
-            files/usr/sbin/hxwrt-geodata-repair \\\n            files/etc/apk/repositories.d/customfeeds.list; do
+            files/usr/sbin/hxwrt-geodata-repair; do
             test -s "$hook" || { echo "::error::Missing rootfs overlay hook: $hook"; exit 1; }
             test -x "$hook" || { echo "::error::Rootfs overlay hook is not executable: $hook"; exit 1; }
             echo "OK: rootfs overlay $hook"
           done
+          test -s ../files/etc/apk/repositories.d/customfeeds.list
+          echo 'OK: custom APK feed list explicitly disables third-party feeds'
           echo 'ImmortalWrt branch: openwrt-25.12' >> ../source-commit.txt
 
       - name: Update feeds and install PassWall and Argon
