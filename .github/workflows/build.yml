@@ -347,17 +347,27 @@ jobs:
             exit 1
           fi
           echo "OK: ext4 rootfs image size $ROOTFS_BYTES bytes (2 GiB target)"
-          for f in usr/sbin/hxwrt-geodata-repair etc/init.d/hxwrt-geodata etc/uci-defaults/99-hxwrt-geodata etc/apk/repositories.d/customfeeds.list; do
+          # Executable init/repair scripts must retain mode 0755.
+          for f in usr/sbin/hxwrt-geodata-repair etc/init.d/hxwrt-geodata etc/uci-defaults/99-hxwrt-geodata; do
             src="$GITHUB_WORKSPACE/files/$f"
-            test -s "$src" && test -x "$src" || { echo "::error::Missing/non-executable overlay source: $src"; exit 1; }
+            test -s "$src" && test -x "$src" || { echo "::error::Missing/non-executable overlay script: $src"; exit 1; }
             tmp="$(mktemp)"; rm -f "$tmp"
             debugfs -R "dump /$f $tmp" "$ROOTFS_IMG" >/dev/null 2>&1 || { echo "::error::Overlay absent from ext4 rootfs: /$f"; exit 1; }
             cmp -s "$src" "$tmp" || { echo "::error::Overlay content mismatch: /$f"; rm -f "$tmp"; exit 1; }
             mode="$(debugfs -R "stat /$f" "$ROOTFS_IMG" 2>/dev/null | awk '/^Inode:/ { for (i=1;i<=NF;i++) if ($i=="Mode:") print $(i+1) }')"
-            [[ "$mode" =~ 0755$ ]] || { echo "::error::Overlay is not executable: /$f mode=$mode"; rm -f "$tmp"; exit 1; }
-            echo "OK: rootfs overlay /$f ($mode)"
+            [[ "$mode" =~ 0755$ ]] || { echo "::error::Overlay script is not executable: /$f mode=$mode"; rm -f "$tmp"; exit 1; }
+            echo "OK: executable rootfs overlay /$f ($mode)"
             rm -f "$tmp"
           done
+          # APK repository configuration is data, so mode 0644 is correct.
+          f="etc/apk/repositories.d/customfeeds.list"
+          src="$GITHUB_WORKSPACE/files/$f"
+          test -s "$src" || { echo "::error::Missing/empty APK custom feed configuration: $src"; exit 1; }
+          tmp="$(mktemp)"; rm -f "$tmp"
+          debugfs -R "dump /$f $tmp" "$ROOTFS_IMG" >/dev/null 2>&1 || { echo "::error::APK custom feed configuration absent from ext4 rootfs: /$f"; exit 1; }
+          cmp -s "$src" "$tmp" || { echo "::error::APK custom feed configuration mismatch: /$f"; rm -f "$tmp"; exit 1; }
+          echo "OK: rootfs APK custom feed configuration /$f"
+          rm -f "$tmp"
           # The custom APK feed list must contain no unsigned SourceForge or
           # nonexistent PassWall/video feed URLs. PassWall packages are built
           # into the image; only the six official ImmortalWrt repositories are
