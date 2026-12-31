@@ -15,6 +15,12 @@ HXWRT is an x86_64 PVE-oriented firmware built from the **ImmortalWrt `openwrt-2
 
 Each build therefore picks up the latest feed revisions available at build time, subject to compatibility with the selected ImmortalWrt 25.12 source. The firmware must compile PassWall and its dependency chain together from those refreshed feeds. Record the exact PassWall feed commit IDs in the build metadata so each release can be traced. This is a build-time source update, not a promise that every upstream commit is compatible; if an update breaks dependency resolution or compilation, fix the incompatibility and verify a successful build before publishing.
 
+## APK repositories and root filesystem size
+
+- Set the ext4 root filesystem partition to **2048 MiB (2 GiB)**. The build validates the generated ext4 image size before packaging IMG and QCOW2 outputs.
+- Keep the six official ImmortalWrt runtime APK repositories (target, base, luci, packages, routing and telephony). PassWall packages are compiled into HXWRT from the rolling PassWall feeds, but those feed names are marked build-only so the router does not try to fetch nonexistent per-feed `packages.adb` indexes.
+- Ship an intentionally empty `/etc/apk/repositories.d/customfeeds.list`; do not add unsigned SourceForge repositories or bypass APK signature verification. The build checks the final `distfeeds.list` and custom feed overlay.
+
 ## Build and release
 The GitHub Actions workflow updates the ImmortalWrt 25.12 source and its matching package feeds before configuring and compiling. The exact firmware version is derived from the checked-out source revision and commit. Release assets share that version identifier and include:
 - compressed ext4 combined EFI IMG
