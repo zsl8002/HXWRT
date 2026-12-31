@@ -53,7 +53,7 @@ jobs:
           for hook in \
             files/etc/init.d/hxwrt-geodata \
             files/etc/uci-defaults/99-hxwrt-geodata \
-            files/usr/sbin/hxwrt-geodata-repair; do
+            files/usr/sbin/hxwrt-geodata-repair \\\n            files/etc/apk/repositories.d/customfeeds.list; do
             test -s "$hook" || { echo "::error::Missing rootfs overlay hook: $hook"; exit 1; }
             test -x "$hook" || { echo "::error::Rootfs overlay hook is not executable: $hook"; exit 1; }
             echo "OK: rootfs overlay $hook"
@@ -270,6 +270,11 @@ jobs:
             CONFIG_TARGET_x86_64=y
             CONFIG_TARGET_x86_64_DEVICE_generic=y
             CONFIG_TARGET_ROOTFS_EXT4FS=y
+            CONFIG_TARGET_ROOTFS_PARTSIZE=2048
+            CONFIG_PER_FEED_REPO=y
+            CONFIG_FEED_passwall_packages=m
+            CONFIG_FEED_passwall_luci=m
+            CONFIG_FEED_video=m
             CONFIG_GRUB_EFI_IMAGES=y
             CONFIG_PACKAGE_luci=y
             CONFIG_PACKAGE_luci-theme-argon=y
@@ -334,7 +339,13 @@ jobs:
           # after staging_dir/root-x86 is populated. Verify final ext4 image.
           ROOTFS_IMG="build_dir/target-x86_64_musl/linux-x86_64/root.ext4"
           test -s "$ROOTFS_IMG" || { echo "::error::Missing ext4 rootfs image: $ROOTFS_IMG"; exit 1; }
-          for f in usr/sbin/hxwrt-geodata-repair etc/init.d/hxwrt-geodata etc/uci-defaults/99-hxwrt-geodata; do
+          ROOTFS_BYTES="$(stat -c '%s' "$ROOTFS_IMG")"
+          if [ "$ROOTFS_BYTES" -lt $((1900 * 1024 * 1024)) ]; then
+            echo "::error::Rootfs image is smaller than the requested 2 GiB partition: $ROOTFS_BYTES bytes"
+            exit 1
+          fi
+          echo "OK: ext4 rootfs image size $ROOTFS_BYTES bytes (2 GiB target)"
+          for f in usr/sbin/hxwrt-geodata-repair etc/init.d/hxwrt-geodata etc/uci-defaults/99-hxwrt-geodata etc/apk/repositories.d/customfeeds.list; do
             src="$GITHUB_WORKSPACE/files/$f"
             test -s "$src" && test -x "$src" || { echo "::error::Missing/non-executable overlay source: $src"; exit 1; }
             tmp="$(mktemp)"; rm -f "$tmp"
@@ -345,6 +356,25 @@ jobs:
             echo "OK: rootfs overlay /$f ($mode)"
             rm -f "$tmp"
           done
+          # The custom APK feed list must contain no unsigned SourceForge or
+          # nonexistent PassWall/video feed URLs. PassWall packages are built
+          # into the image; only the six official ImmortalWrt repositories are
+          # enabled at runtime.
+          REPOS_TMP="$(mktemp)"; rm -f "$REPOS_TMP"
+          debugfs -R "dump /etc/apk/repositories.d/distfeeds.list $REPOS_TMP" "$ROOTFS_IMG" >/dev/null 2>&1
+          for feed in passwall_packages passwall_luci video; do
+            if grep -q "$feed" "$REPOS_TMP"; then
+              echo "::error::Unexpected runtime APK feed in distfeeds.list: $feed"
+              cat "$REPOS_TMP"
+              exit 1
+            fi
+          done
+          grep -q '/base/packages.adb' "$REPOS_TMP"
+          grep -q '/luci/packages.adb' "$REPOS_TMP"
+          grep -q '/packages/packages.adb' "$REPOS_TMP"
+          grep -q '/routing/packages.adb' "$REPOS_TMP"
+          grep -q '/telephony/packages.adb' "$REPOS_TMP"
+          rm -f "$REPOS_TMP"
           # GeoData files are protobuf databases, not plain text. Validate
           # them with geoview itself (the same parser PassWall uses), rather
           # than searching raw bytes with strings/grep.
