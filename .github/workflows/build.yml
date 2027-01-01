@@ -269,6 +269,13 @@ jobs:
           SHA="$(git rev-parse --short=12 HEAD)"
           printf '\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
           make defconfig 2>&1 | tee ../defconfig.log
+          # Kconfig's defconfig pass drops the externally supplied version
+          # fields on this upstream branch. Re-apply the approved HXWRT stable
+          # identity AFTER defconfig so SNAPSHOT cannot enter image metadata.
+          sed -i '/^CONFIG_VERSION_NUMBER=/d; /^CONFIG_VERSION_CODE=/d; /^# CONFIG_VERSION_NUMBER is not set$/d; /^# CONFIG_VERSION_CODE is not set$/d' .config
+          printf 'CONFIG_VERSION_NUMBER="25.12.3"\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
+          grep -qx 'CONFIG_VERSION_NUMBER="25.12.3"' .config || { echo "::error::Stable firmware version was not retained after defconfig"; exit 1; }
+          grep -Fqx "CONFIG_VERSION_CODE=\"r${REV}-${SHA}\"" .config || { echo "::error::Exact firmware revision was not retained after defconfig"; exit 1; }
           required=(
             CONFIG_TARGET_x86=y
             CONFIG_TARGET_x86_64=y
