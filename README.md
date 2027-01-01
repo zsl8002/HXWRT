@@ -27,7 +27,7 @@ The GitHub Actions workflow updates the ImmortalWrt 25.12 source and its matchin
 - QCOW2 converted from the same IMG for Proxmox VE
 - SHA256 checksums, build metadata, selected package versions and build log
 
-The branch is a rolling development branch; until upstream publishes a numbered stable point release, the embedded version is labelled `25.12-SNAPSHOT`. The source revision and commit hash distinguish each actual build. No fixed future point-release number is fabricated.
+HXWRT publishes numbered stable releases only. The current stable base is ImmortalWrt **25.12.3**; the build sets `CONFIG_VERSION_NUMBER="25.12.3"` and appends the exact checked-out source revision as `CONFIG_VERSION_CODE` (for example, `r12345-<12-character-commit>`). The workflow rejects any `SNAPSHOT` value, non-semantic version number, or missing/malformed source revision before packaging. If the stable base version is updated, change the configured stable number and its workflow assertion together.
 
 ## Reproducibility
 The build log records the ImmortalWrt commit and each feed commit. Package feeds are refreshed at build time, so builds intentionally track current compatible feed revisions. A failed build does not publish a release.
