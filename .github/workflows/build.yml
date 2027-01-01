@@ -374,9 +374,11 @@ jobs:
           # enabled at runtime.
           REPOS_TMP="$(mktemp)"; rm -f "$REPOS_TMP"
           debugfs -R "dump /etc/apk/repositories.d/distfeeds.list $REPOS_TMP" "$ROOTFS_IMG" >/dev/null 2>&1
+          # Ignore commented-out feed templates; only an active repository
+          # URL (a non-comment line) is a runtime feed.
           for feed in passwall_packages passwall_luci video; do
-            if grep -q "$feed" "$REPOS_TMP"; then
-              echo "::error::Unexpected runtime APK feed in distfeeds.list: $feed"
+            if grep -Eiq "^[[:space:]]*https?://[^#]*${feed}" "$REPOS_TMP"; then
+              echo "::error::Unexpected active runtime APK feed in distfeeds.list: $feed"
               cat "$REPOS_TMP"
               exit 1
             fi
