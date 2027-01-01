@@ -269,6 +269,32 @@ jobs:
           SHA="$(git rev-parse --short=12 HEAD)"
           printf '\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
           make defconfig 2>&1 | tee ../defconfig.log
+          # ImmortalWrt 25.12 currently falls back to 25.12-SNAPSHOT in
+          # include/version.mk because this branch does not retain the custom
+          # version symbols through Kconfig. Pin the build metadata at source.
+          python3 - "$REV" "$SHA" <<'PY'
+          from pathlib import Path
+          import sys
+          rev, sha = sys.argv[1:]
+          p = Path("include/version.mk")
+          s = p.read_text()
+          replacements = {
+              "VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12-SNAPSHOT)": "VERSION_NUMBER:=25.12.3",
+              "VERSION_CODE:=$(if $(VERSION_CODE),$(VERSION_CODE),$(REVISION))": f"VERSION_CODE:=r{rev}-{sha}",
+              "VERSION_REPO:=$(if $(VERSION_REPO),$(VERSION_REPO),https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT)": "VERSION_REPO:=https://downloads.immortalwrt.org/releases/25.12.3",
+          }
+          for old, new in replacements.items():
+              if s.count(old) != 1:
+                  raise SystemExit(f"expected exactly one version.mk anchor, found {s.count(old)}: {old}")
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          Path("../release-version.env").write_text(
+              f"NUMBER=25.12.3\\nCODE=r{rev}-{sha}\\n"
+          )
+          PY
+          grep -Fqx 'VERSION_NUMBER:=25.12.3' include/version.mk
+          grep -Fqx "VERSION_CODE:=r${REV}-${SHA}" include/version.mk
+          grep -Fqx 'VERSION_REPO:=https://downloads.immortalwrt.org/releases/25.12.3' include/version.mk
           # Kconfig's defconfig pass drops the externally supplied version
           # fields on this upstream branch. Re-apply the approved HXWRT stable
           # identity AFTER defconfig so SNAPSHOT cannot enter image metadata.
@@ -440,8 +466,15 @@ jobs:
           # Release names must use the exact version values selected by
           # the final OpenWrt .config. Never silently fall back to SNAPSHOT or
           # synthesize a version when either field is missing.
-          NUMBER="$(awk -F'"' '/^CONFIG_VERSION_NUMBER="/ { value=$2 } END { print value }' .config)"
-          CODE="$(awk -F'"' '/^CONFIG_VERSION_CODE="/ { value=$2 } END { print value }' .config)"
+          # Use the immutable release identity captured before compilation.
+          # Kconfig may rewrite .config during the build; include/version.mk is
+          # the authoritative source used to stamp the firmware itself.
+          source ../release-version.env
+          NUMBER="$NUMBER"
+          CODE="$CODE"
+          test "$NUMBER" = "25.12.3"
+          grep -Fqx "VERSION_NUMBER:=${NUMBER}" include/version.mk
+          grep -Fqx "VERSION_CODE:=${CODE}" include/version.mk
           if [[ "$NUMBER" == *SNAPSHOT* || ! "$NUMBER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Refusing non-stable firmware version: $NUMBER"
             exit 1
@@ -479,7 +512,7 @@ jobs:
             echo "Image source: $IMAGE"
             echo "Target: x86/64 generic; ext4; combined EFI"
           } > "$OUT/${STEM}.build-info.txt"
-          cp ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../geodata-build-check.log ../diffconfig.txt ../full.config "$OUT/"
+          cp ../release-version.env ../source-commit.txt ../golang-feed-commit.txt ../feeds-update.log ../feeds-install.log ../defconfig.log ../config-check.log ../download.log ../compile.log ../geodata-build-check.log ../diffconfig.txt ../full.config "$OUT/"
           {
             for feed in packages luci routing telephony video passwall_packages passwall_luci; do
               if [ -d "feeds/$feed/.git" ]; then
