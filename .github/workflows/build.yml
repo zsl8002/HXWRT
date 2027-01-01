@@ -428,12 +428,18 @@ jobs:
           # Read the final values from .config without fragile sed escaping.
           # CONFIG_VERSION_CODE is appended by the configure step, so use the
           # last matching entry to honor that explicit build revision.
+          # Release names must use the exact version values selected by
+          # the final OpenWrt .config. Never silently fall back to SNAPSHOT or
+          # synthesize a version when either field is missing.
           NUMBER="$(awk -F'"' '/^CONFIG_VERSION_NUMBER="/ { value=$2 } END { print value }' .config)"
           CODE="$(awk -F'"' '/^CONFIG_VERSION_CODE="/ { value=$2 } END { print value }' .config)"
-          NUMBER="${NUMBER:-25.12-SNAPSHOT}"
-          CODE="${CODE:-r$(git rev-list --count HEAD)-$(git rev-parse --short=12 HEAD)}"
           if [[ -z "$NUMBER" || -z "$CODE" ]]; then
-            echo "Unable to determine firmware version: NUMBER='$NUMBER' CODE='$CODE'"
+            echo "::error::Exact firmware version is missing from final .config: CONFIG_VERSION_NUMBER='$NUMBER' CONFIG_VERSION_CODE='$CODE'"
+            grep -E '^CONFIG_VERSION_(NUMBER|CODE)=' .config || true
+            exit 1
+          fi
+          if [[ "$NUMBER" == *SNAPSHOT* || "$CODE" == *SNAPSHOT* ]]; then
+            echo "::error::Refusing non-specific SNAPSHOT release version: NUMBER='$NUMBER' CODE='$CODE'"
             exit 1
           fi
           SHA="$(git rev-parse --short=12 HEAD)"
