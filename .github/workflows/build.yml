@@ -289,7 +289,7 @@ jobs:
               s = s.replace(old, new, 1)
           p.write_text(s)
           Path("../release-version.env").write_text(
-              f"NUMBER=25.12.3\\nCODE=r{rev}-{sha}\\n"
+              f"NUMBER=25.12.3\nCODE=r{rev}-{sha}\n"
           )
           PY
           grep -Fqx 'VERSION_NUMBER:=25.12.3' include/version.mk
