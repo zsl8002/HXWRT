@@ -550,7 +550,7 @@ jobs:
           TITLE="HXWRT ${{ steps.package.outputs.version }} (x86_64 PVE)"
           # Never publish a SNAPSHOT or an unnumbered release. The
           # approved HXWRT stable line is 25.12.3 with an exact source revision.
-          if [[ ! "$TAG" =~ ^v25\\.12\\.3-r[0-9]+-[0-9a-f]{12}$ ]]; then
+          if [[ ! "$TAG" =~ ^v25[.]12[.]3-r[0-9]+-[0-9a-f]{12}$ ]]; then
             echo "::error::Refusing non-stable or malformed HXWRT release tag: '$TAG'"
             exit 1
           fi
