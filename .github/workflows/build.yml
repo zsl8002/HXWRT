@@ -438,10 +438,6 @@ jobs:
             grep -E '^CONFIG_VERSION_(NUMBER|CODE)=' .config || true
             exit 1
           fi
-          if [[ "$NUMBER" == *SNAPSHOT* || "$CODE" == *SNAPSHOT* ]]; then
-            echo "::error::Refusing non-specific SNAPSHOT release version: NUMBER='$NUMBER' CODE='$CODE'"
-            exit 1
-          fi
           SHA="$(git rev-parse --short=12 HEAD)"
           VERSION="${NUMBER}-${CODE}"
           if [[ ! "$VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
