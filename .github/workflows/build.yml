@@ -263,6 +263,8 @@ jobs:
         run: |
           set -euo pipefail
           cp ../configs/x86_64.config .config
+          # HXWRT publishes numbered stable releases only; reject any inherited SNAPSHOT identity.
+          grep -qx 'CONFIG_VERSION_NUMBER="25.12.3"' .config || { echo "::error::HXWRT stable version must be exactly 25.12.3 in configs/x86_64.config"; grep -E '^CONFIG_VERSION_NUMBER=' .config || true; exit 1; }
           REV="$(git rev-list --count HEAD)"
           SHA="$(git rev-parse --short=12 HEAD)"
           printf '\nCONFIG_VERSION_CODE="r%s-%s"\n' "$REV" "$SHA" >> .config
@@ -433,6 +435,14 @@ jobs:
           # synthesize a version when either field is missing.
           NUMBER="$(awk -F'"' '/^CONFIG_VERSION_NUMBER="/ { value=$2 } END { print value }' .config)"
           CODE="$(awk -F'"' '/^CONFIG_VERSION_CODE="/ { value=$2 } END { print value }' .config)"
+          if [[ "$NUMBER" == *SNAPSHOT* || ! "$NUMBER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Refusing non-stable firmware version: $NUMBER"
+            exit 1
+          fi
+          if [[ ! "$CODE" =~ ^r[0-9]+-[0-9a-f]{12}$ ]]; then
+            echo "::error::Firmware source revision is not exact: $CODE"
+            exit 1
+          fi
           if [[ -z "$NUMBER" || -z "$CODE" ]]; then
             echo "::error::Exact firmware version is missing from final .config: CONFIG_VERSION_NUMBER='$NUMBER' CONFIG_VERSION_CODE='$CODE'"
             grep -E '^CONFIG_VERSION_(NUMBER|CODE)=' .config || true
